@@ -563,6 +563,24 @@ void SettingsDialog::addListColumnsPage() {
   addBool(P::ShowGroupColumn, i18n::tr("common.group"));
   addBool(P::ShowPermissionsColumn, i18n::tr("common.permissions"));
   addBool(P::ShowLocationColumn, i18n::tr("common.location"));
+  addBool(P::ShowDimensionsColumn, i18n::tr("common.dimensions"));
+  addBool(P::ShowDurationColumn, i18n::tr("common.duration"));
+  addBool(P::ShowBitRateColumn, i18n::tr("common.bit-rate"));
+  addBool(P::ShowAudioCodecColumn, i18n::tr("common.audio-codec"));
+  addBool(P::ShowVideoCodecColumn, i18n::tr("common.video-codec"));
+  addBool(P::ShowDatePhotographedColumn, i18n::tr("common.date-photographed"));
+  addBool(P::ShowWidthColumn, i18n::tr("common.width"));
+  addBool(P::ShowHeightColumn, i18n::tr("common.height"));
+  addBool(P::ShowOrientationColumn, i18n::tr("common.orientation"));
+  addBool(P::ShowAlbumColumn, i18n::tr("common.album"));
+  addBool(P::ShowArtistColumn, i18n::tr("common.artist"));
+  addBool(P::ShowGenreColumn, i18n::tr("common.genre"));
+  addBool(P::ShowReleaseYearColumn, i18n::tr("common.release-year"));
+  addBool(P::ShowTrackColumn, i18n::tr("common.track"));
+  addBool(P::ShowAspectRatioColumn, i18n::tr("common.aspect-ratio"));
+  addBool(P::ShowColorSpaceColumn, i18n::tr("common.color-space"));
+  addBool(P::ShowFrameRateColumn, i18n::tr("common.frame-rate"));
+  addBool(P::ShowPixelFormatColumn, i18n::tr("common.pixel-format"));
   card(i18n::tr("ui.settings-dialog.column-widths"));
   addNumber(P::NameColumnWidth, i18n::tr("ui.settings-dialog.name-0-auto"), widths(160, 16384, true));
   addNumber(P::TypeColumnWidth, i18n::tr("common.type"), widths(64, 2048));
@@ -574,6 +592,24 @@ void SettingsDialog::addListColumnsPage() {
   addNumber(P::GroupColumnWidth, i18n::tr("common.group"), widths(64, 2048));
   addNumber(P::PermissionsColumnWidth, i18n::tr("common.permissions"), widths(64, 2048));
   addNumber(P::LocationColumnWidth, i18n::tr("common.location"), widths(64, 2048));
+  addNumber(P::DimensionsColumnWidth, i18n::tr("common.dimensions"), widths(64, 2048));
+  addNumber(P::DurationColumnWidth, i18n::tr("common.duration"), widths(64, 2048));
+  addNumber(P::BitRateColumnWidth, i18n::tr("common.bit-rate"), widths(64, 2048));
+  addNumber(P::AudioCodecColumnWidth, i18n::tr("common.audio-codec"), widths(64, 2048));
+  addNumber(P::VideoCodecColumnWidth, i18n::tr("common.video-codec"), widths(64, 2048));
+  addNumber(P::DatePhotographedColumnWidth, i18n::tr("common.date-photographed"), widths(64, 2048));
+  addNumber(P::WidthColumnWidth, i18n::tr("common.width"), widths(64, 2048));
+  addNumber(P::HeightColumnWidth, i18n::tr("common.height"), widths(64, 2048));
+  addNumber(P::OrientationColumnWidth, i18n::tr("common.orientation"), widths(64, 2048));
+  addNumber(P::AlbumColumnWidth, i18n::tr("common.album"), widths(64, 2048));
+  addNumber(P::ArtistColumnWidth, i18n::tr("common.artist"), widths(64, 2048));
+  addNumber(P::GenreColumnWidth, i18n::tr("common.genre"), widths(64, 2048));
+  addNumber(P::ReleaseYearColumnWidth, i18n::tr("common.release-year"), widths(64, 2048));
+  addNumber(P::TrackColumnWidth, i18n::tr("common.track"), widths(64, 2048));
+  addNumber(P::AspectRatioColumnWidth, i18n::tr("common.aspect-ratio"), widths(64, 2048));
+  addNumber(P::ColorSpaceColumnWidth, i18n::tr("common.color-space"), widths(64, 2048));
+  addNumber(P::FrameRateColumnWidth, i18n::tr("common.frame-rate"), widths(64, 2048));
+  addNumber(P::PixelFormatColumnWidth, i18n::tr("common.pixel-format"), widths(64, 2048));
 }
 
 void SettingsDialog::addFilePickerPage() {
