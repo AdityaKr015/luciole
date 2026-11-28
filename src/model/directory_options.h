@@ -155,17 +155,43 @@ namespace luciole {
       "genre",      "release_year", "track",       "aspect_ratio", "color_space",
       "frame_rate", "pixel_format"
   };
+
   inline constexpr std::array<std::string_view, kDetailsColumnCount> kDetailsColumnLabelKeys{
       "common.type",  "common.size",  "common.modified",    "common.accessed", "common.created",
       "common.owner", "common.group", "common.permissions", "common.location", "common.dimensions"
-      "common.duration", "common.bit-rate", "common.audio-codec", "common.video-codec",
-      "common.date-photographed", "common.width", "common.height", "common.orientation",
-      "common.album", "common.artist", "common.genre", "common.release-year",
-      "common.track", "common.aspect-ratio", "common.color-space", "common.frame-rate",
-      "common.pixel-format"
+      "common.duration", "common.bit-rate", "common.audio-codec", "common.video-codec","common.date-photographed",
+      "common.width", "common.height", "common.orientation", "common.album", "common.artist",
+      "common.genre", "common.release-year",  "common.track", "common.aspect-ratio", "common.color-space",
+      "common.frame-rate", "common.pixel-format"
   };
   inline constexpr std::array<std::string_view, kDetailsColumnCount> kDetailsColumnGlyphs{
-      "category", "scale", "pencil", "eye", "calendar-plus", "user", "users", "lock", "map-pin"
+      "category",
+      "scale",
+      "pencil",
+      "eye",
+      "calendar-plus",
+      "user",
+      "users",
+      "lock",
+      "map-pin",
+      "dimensions",
+      "clock",
+      "wave-sine",
+      "music",
+      "movie",
+      "camera",
+      "arrows-horizontal",
+      "arrows-vertical",
+      "rotate",
+      "disc",
+      "microphone",
+      "tag",
+      "calendar-event",
+      "list-numbers",
+      "crop",
+      "palette",
+      "video",
+      "grid-dots"
   };
   inline std::string_view detailsColumnName(DetailsColumn column) {
     const auto index = static_cast<std::size_t>(column);
