@@ -1136,9 +1136,9 @@ void MenuController::openColumnsMenu(const LayoutRect& anchor, std::optional<luc
       visibility = luciole::allDetailsColumns();
     } else if (id == 106) {
       visibility = {};
-      m_page.focusFileList();
     }
     m_columns.setDetailsColumnVisibility(visibility);
+    m_page.focusFileList();
   };
   showContextMenu(
       std::move(entries),
