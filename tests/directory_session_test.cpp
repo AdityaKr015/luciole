@@ -1155,7 +1155,7 @@ namespace {
       return std::nullopt;
     };
     pump.until([&] {
-      for (const auto name : {"song.mp3", "notes.txt"}) {
+      for (const auto* const name : {"song.mp3", "notes.txt"}) {
         if (const auto index = resolve(name)) {
           session.requestMetadata(*index, session.snapshot().entries.brief(*index).id, luciole::EntryDetails::Media);
         }

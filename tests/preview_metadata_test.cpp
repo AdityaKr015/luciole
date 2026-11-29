@@ -99,7 +99,7 @@ namespace {
     );
     TEST_CHECK(luciole::parseMediaMetadata(std::string(70000, 'x')).empty());
     // Both adapters consume one extraction, so the panel's rows and the columns' facts agree on the same JSON.
-    const auto both =
+    const auto* const both =
         R"({"format":{"format_long_name":"QuickTime / MOV","duration":"1.25","bit_rate":"9868175",)"
         R"("tags":{"artist":"Ada","date":"2026-11-23"}},)"
         R"("streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,)"
