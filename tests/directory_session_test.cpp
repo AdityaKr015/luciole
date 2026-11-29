@@ -1101,6 +1101,25 @@ namespace {
     });
     TEST_CHECK(session.snapshot().entries.known(listedSong)->media->bitsPerSecond == 128'000U);
     TEST_CHECK(probes.load() == 2);
+    // Search results reuse the listing's facts; the rest answers Unknown.
+    luciole::DirectorySnapshot search;
+    search.location = fixture.location();
+    search.status = DirectoryStatus::Ready;
+    auto searchSong = *session.snapshot().entries.known(listedSong);
+    searchSong.media = std::nullopt;
+    searchSong.queriedDetails = 0;
+    luciole::DirectoryEntry deep;
+    deep.place = luciole::EntryPlace(luciole::Location::fromPath((fixture.path / "sub" / "deep.mp4").native()));
+    deep.name = "deep.mp4";
+    deep.type = luciole::FileType::Regular;
+    search.entries = std::vector<luciole::DirectoryEntry>{searchSong, deep};
+    const auto projected = session.withSearchMedia(search);
+    const auto projectedSong = indexOf(projected.entries, "song.mp3");
+    const auto projectedDeep = indexOf(projected.entries, "deep.mp4");
+    TEST_CHECK(projected.entries.known(projectedSong)->media->durationMicros == 12'000'000U);
+    TEST_CHECK((projected.entries.known(projectedSong)->queriedDetails & luciole::EntryDetails::Media) != 0);
+    TEST_CHECK(!projected.entries.known(projectedDeep)->media);
+    TEST_CHECK((projected.entries.known(projectedDeep)->queriedDetails & luciole::EntryDetails::Media) != 0);
   }
 
   void testMediaFactsUnderChurn(Pump& pump) {

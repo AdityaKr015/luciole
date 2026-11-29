@@ -865,6 +865,34 @@ struct luciole::DirectorySession::State : std::enable_shared_from_this<State> {
     queueMedia();
   }
 
+  DirectorySnapshot withSearchMedia(DirectorySnapshot search) const {
+    if (!snapshot.location) {
+      return search;
+    }
+    const auto folder = *snapshot.location;
+    std::unordered_map<std::string_view, const DirectoryEntry*, NameHash, std::equal_to<>> listed;
+    for (std::size_t index = 0; index < snapshot.entries.size(); ++index) {
+      if (const auto* known = snapshot.entries.known(index)) {
+        listed.emplace(known->name, known);
+      }
+    }
+    auto entries = std::vector<DirectoryEntry>(search.entries.begin(), search.entries.end());
+    for (auto& entry : entries) {
+      entry.queriedDetails = static_cast<std::uint8_t>(entry.queriedDetails | EntryDetails::Media);
+      const auto found = entry.location().parent() == folder ? listed.find(entry.name) : listed.end();
+      const auto* known = found != listed.end() ? found->second : nullptr;
+      if (known
+          && known->media
+          && known->type == entry.type
+          && known->size == entry.size
+          && known->modifiedSeconds == entry.modifiedSeconds) {
+        entry.media = known->media;
+      }
+    }
+    search.entries = std::move(entries);
+    return search;
+  }
+
   void stopScan() {
     if (scan) {
       scan->preparation.cancel();
@@ -2117,4 +2145,8 @@ void luciole::DirectorySession::setCatalogueEnabled(bool enabled) {
 
 void luciole::DirectorySession::requestMetadata(std::size_t index, std::uint64_t id, std::uint8_t details) {
   m_state->requestFacts(index, id, details);
+}
+
+luciole::DirectorySnapshot luciole::DirectorySession::withSearchMedia(DirectorySnapshot search) const {
+  return m_state->withSearchMedia(std::move(search));
 }

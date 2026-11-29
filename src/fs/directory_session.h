@@ -59,6 +59,8 @@ namespace luciole {
     // Changes restart an open listing, retaining the ordinary monitored ID contract.
     void setCatalogueEnabled(bool enabled);
     void requestMetadata(std::size_t index, std::uint64_t id, std::uint8_t details = 0);
+    // Search results are not probed; the listing's facts cover the folder's own files, the rest answers Unknown.
+    DirectorySnapshot withSearchMedia(DirectorySnapshot search) const;
     void setChangedCallback(std::function<void()> callback);
     const DirectorySnapshot& snapshot() const;
 

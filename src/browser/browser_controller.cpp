@@ -101,7 +101,7 @@ luciole::BrowserController::BrowserController(
   m_session.setChangedCallback([this] { sessionChanged(); });
   m_search.setChangedCallback([this] {
     if (!m_switchingSources && m_searchActive && !m_query.empty()) {
-      publish(m_search.snapshot());
+      publish(m_session.withSearchMedia(m_search.snapshot()));
     }
   });
   m_model.setMetadataRequestedCallback([this](std::size_t index, EntryId id, std::uint8_t details) {
