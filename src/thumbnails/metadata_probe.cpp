@@ -11,13 +11,14 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <charconv>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <limits>
+#include <list>
 #include <memory>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -249,197 +250,43 @@ namespace {
       "/proc/self/fd/3"
   };
 
-  luciole::InternedText boundedText(const std::string& text) {
-    if (text.empty() || text.size() > 256 || !g_utf8_validate(text.c_str(), -1, nullptr)) {
-      return {};
-    }
-    return luciole::InternedText(text);
+  // Stamp-keyed media extractions shared by the preview and column probes: one ffprobe per unchanged file state.
+  constexpr std::size_t kMediaProbeCacheEntries = 64;
+  struct MediaProbeCache {
+    std::mutex mutex;
+    std::list<std::pair<std::string, luciole::MediaProbe>> entries;
+  };
+  MediaProbeCache& mediaProbeCache() {
+    static MediaProbeCache cache;
+    return cache;
   }
-
-  std::optional<std::uint64_t> probeNumber(const nlohmann::json& value, std::uint64_t maximum) {
-    if (value.is_number_unsigned()) {
-      const auto parsed = value.get<std::uint64_t>();
-      return parsed <= maximum ? std::optional(parsed) : std::nullopt;
-    }
-    if (value.is_number_integer() && value.get<int>() > 0) {
-      const auto parsed = static_cast<std::uint64_t>(value.get<int>());
-      return parsed <= maximum ? std::optional(parsed) : std::nullopt;
-    }
-    if (!value.is_string()) {
-      return {};
-    }
-    const auto& text = value.get_ref<const std::string&>();
-    if (text.size() > 20) {
-      return {};
-    }
-    std::uint64_t parsed = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (error != std::errc{} || parsed > maximum) {
-      return {};
-    }
-    return parsed;
-  }
-
-  std::optional<double> probeSeconds(const nlohmann::json& value) {
-    if (value.is_number()) {
-      const double seconds = value.get<double>();
-      return seconds > 0 && seconds < 10'000'000.0 ? std::optional(seconds) : std::nullopt;
-    }
-    if (!value.is_string()) {
-      return {};
-    }
-    const auto& text = value.get_ref<const std::string&>();
-    if (text.empty() || text.size() > 24) {
-      return {};
-    }
-    double seconds = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), seconds);
-    if (error != std::errc{} || seconds <= 0 || seconds >= 10'000'000.0) {
-      return {};
-    }
-    return seconds;
-  }
-
-  // "25/1" for rates and "16:9" for ratios; scaled by one thousand, rounded, capped at one million per second.
-  std::optional<std::uint64_t> probeRatioMilli(const nlohmann::json& value) {
-    if (!value.is_string()) {
-      return {};
-    }
-    const auto& text = value.get_ref<const std::string&>();
-    if (text.empty() || text.size() > 24) {
-      return {};
-    }
-    const auto separator = text.find_first_of("/:");
-    std::uint64_t numerator = 0, denominator = 1;
-    const auto [numberEnd, numberError] = std::from_chars(
-        text.data(), text.data() + (separator == std::string_view::npos ? text.size() : separator), numerator
-    );
-    if (numberError != std::errc{}) {
-      return {};
-    }
-    if (separator != std::string_view::npos) {
-      const auto [denominatorEnd, denominatorError] =
-          std::from_chars(text.data() + separator + 1, text.data() + text.size(), denominator);
-      if (denominatorError != std::errc{} || denominator == 0) {
-        return {};
+  std::optional<luciole::MediaProbe> cachedMediaProbe(const std::string& stamp) {
+    auto& cache = mediaProbeCache();
+    const std::scoped_lock lock(cache.mutex);
+    for (auto entry = cache.entries.begin(); entry != cache.entries.end(); ++entry) {
+      if (entry->first == stamp) {
+        cache.entries.splice(cache.entries.begin(), cache.entries, entry);
+        return entry->second;
       }
     }
-    if (numerator > (std::numeric_limits<std::uint64_t>::max() - denominator / 2U) / 1000U) {
-      return {};
+    return std::nullopt;
+  }
+  void rememberMediaProbe(const std::string& stamp, const luciole::MediaProbe& probe) {
+    if (probe.facts == luciole::EntryMedia{}) {
+      // A probe that learned nothing stays uncached, so a transient failure retries on the next request.
+      return;
     }
-    const auto milli = (numerator * 1000U + denominator / 2U) / denominator;
-    if (milli > 1'000'000'000U) {
-      return {};
+    auto& cache = mediaProbeCache();
+    const std::scoped_lock lock(cache.mutex);
+    cache.entries.emplace_front(stamp, probe);
+    if (cache.entries.size() > kMediaProbeCacheEntries) {
+      cache.entries.pop_back();
     }
-    return milli;
   }
 } // namespace
 
-// Structured facts for list view's columns; parallel to parseMediaMetadata's presentation parser. Both walk the same
-// bounded ffprobe JSON, so their field selection and size bounds must change together.
-luciole::EntryMedia luciole::parseMediaFacts(std::string_view data) {
-  const auto root = nlohmann::json::parse(data, nullptr, false);
-  if (!root.is_object() || root.size() > 8) {
-    return {};
-  }
-
-  EntryMedia facts;
-  const auto format = root.find("format");
-  if (format != root.end() && format->is_object() && format->size() <= 16) {
-    if (const auto duration = format->find("duration"); duration != format->end()) {
-      if (const auto seconds = probeSeconds(*duration)) {
-        facts.durationMicros = static_cast<std::uint64_t>(*seconds * 1'000'000.0);
-      }
-    }
-    if (const auto rate = format->find("bit_rate"); rate != format->end()) {
-      facts.bitsPerSecond = probeNumber(*rate, 10'000'000'000U);
-    }
-    if (const auto tags = format->find("tags"); tags != format->end() && tags->is_object() && tags->size() <= 16) {
-      const auto text = [&tags](const std::string& key) {
-        const auto found = tags->find(key);
-        return found != tags->end() && found->is_string() ? boundedText(found->get_ref<const std::string&>())
-                                                          : InternedText();
-      };
-      facts.artist = text("artist");
-      facts.album = text("album");
-      facts.genre = text("genre");
-      if (const auto track = tags->find("track"); track != tags->end()) {
-        facts.track = probeNumber(*track, 100'000U);
-      }
-      if (const auto date = tags->find("date"); date != tags->end() && date->is_string()) {
-        const auto& value = date->get_ref<const std::string&>();
-        if (value.size() >= 4) {
-          std::uint64_t year = 0;
-          const auto [end, error] = std::from_chars(value.data(), value.data() + 4, year);
-          if (error == std::errc{} && year >= 1000 && year <= 3000) {
-            facts.releaseYear = year;
-          }
-        }
-      }
-    }
-  }
-  const auto streams = root.find("streams");
-  if (streams == root.end() || !streams->is_array() || streams->size() > 32) {
-    return facts;
-  }
-  for (const auto& stream : *streams) {
-    if (!stream.is_object() || stream.size() > 24) {
-      continue;
-    }
-    const auto type = stream.find("codec_type");
-    if (type == stream.end() || !type->is_string()) {
-      continue;
-    }
-    const auto codec = stream.find("codec_name");
-    const std::string name = codec != stream.end() && codec->is_string() ? codec->get<std::string>() : std::string();
-    if (name.size() > 64 || (!name.empty() && !g_utf8_validate(name.c_str(), -1, nullptr))) {
-      continue;
-    }
-    if (type->get_ref<const std::string&>() == "video") {
-      const auto disposition = stream.find("disposition");
-      const bool cover = disposition != stream.end()
-          && disposition->is_object()
-          && disposition->contains("attached_pic")
-          && disposition->at("attached_pic").is_number_integer()
-          && disposition->at("attached_pic").get<int>() != 0;
-      if (cover) {
-        continue;
-      }
-      if (!name.empty() && !facts.videoCodec) {
-        facts.videoCodec = InternedText(name);
-      }
-      const auto width = stream.find("width"), height = stream.find("height");
-      const auto parseWidth = width != stream.end() ? probeNumber(*width, 1'000'000U) : std::nullopt;
-      const auto parseHeight = height != stream.end() ? probeNumber(*height, 1'000'000U) : std::nullopt;
-      if (parseWidth && *parseWidth > 0 && parseHeight && *parseHeight > 0) {
-        facts.width = static_cast<std::uint32_t>(*parseWidth);
-        facts.height = static_cast<std::uint32_t>(*parseHeight);
-      }
-      if (!facts.frameRateMilli) {
-        if (const auto rate = stream.find("avg_frame_rate"); rate != stream.end()) {
-          facts.frameRateMilli = probeRatioMilli(*rate);
-        }
-      }
-      if (const auto ratio = stream.find("display_aspect_ratio"); ratio != stream.end()) {
-        facts.aspectRatioPerMille = probeRatioMilli(*ratio);
-        if (ratio->is_string()) {
-          facts.aspectRatio = boundedText(ratio->get_ref<const std::string&>());
-        }
-      }
-      const auto pixel = stream.find("pix_fmt");
-      if (pixel != stream.end() && pixel->is_string()) {
-        facts.pixelFormat = boundedText(pixel->get_ref<const std::string&>());
-      }
-      const auto space = stream.find("color_space");
-      if (space != stream.end() && space->is_string()) {
-        facts.colorSpace = boundedText(space->get_ref<const std::string&>());
-      }
-    } else if (type->get_ref<const std::string&>() == "audio" && !name.empty() && !facts.audioCodec) {
-      facts.audioCodec = InternedText(name);
-    }
-  }
-  return facts;
-}
+// The list columns' structured view of one bounded ffprobe walk; the preview panel formats the same extraction.
+luciole::EntryMedia luciole::parseMediaFacts(std::string_view data) { return parseMediaProbe(data).facts; }
 
 luciole::MetadataFields
 luciole::probePreviewMetadata(const DirectoryEntry& entry, ThumbnailOptions options, GCancellable* cancel) {
@@ -501,18 +348,34 @@ luciole::probePreviewMetadata(const DirectoryEntry& entry, ThumbnailOptions opti
   if (!sameDescriptor(before, current.get())) {
     return {};
   }
+  // One stamp and descriptor re-verification serves the launcher, cache-hit and post-provider paths.
+  const std::string probeStamp = stamp(before);
+  const auto stampValid = [&] {
+    struct stat after{}, named{};
+    return !g_cancellable_is_cancelled(cancel)
+        && ::fstat(input.get(), &after) == 0
+        && ::lstat(path->c_str(), &named) == 0
+        && probeStamp == stamp(after)
+        && probeStamp == stamp(named);
+  };
   if (launcher) {
     auto extra = launcherFields(input.get(), cancel);
-    struct stat after{}, named{};
-    if (g_cancellable_is_cancelled(cancel)
-        || ::fstat(input.get(), &after) < 0
-        || ::lstat(path->c_str(), &named) < 0
-        || stamp(before) != stamp(after)
-        || stamp(before) != stamp(named)) {
+    if (!stampValid()) {
       return {};
     }
     extra.insert(extra.end(), std::make_move_iterator(fields.begin()), std::make_move_iterator(fields.end()));
     return extra;
+  }
+  // The media extraction is shared with the list columns through the stamp-keyed cache: one ffprobe per file state.
+  if (media) {
+    if (const auto cached = cachedMediaProbe(probeStamp)) {
+      if (!stampValid()) {
+        return {};
+      }
+      auto extra = mediaProbeFields(*cached);
+      extra.insert(extra.end(), std::make_move_iterator(fields.begin()), std::make_move_iterator(fields.end()));
+      return extra;
+    }
   }
   const GString temporary(g_dir_make_tmp("luciole-metadata-XXXXXX", nullptr));
   if (!temporary) {
@@ -540,12 +403,7 @@ luciole::probePreviewMetadata(const DirectoryEntry& entry, ThumbnailOptions opti
     args = {"pdfinfo", "-enc", "UTF-8", "/proc/self/fd/3"};
   }
   const auto success = runProviderProcess(std::move(args), input.get(), cancel, fileLimit, 2, capture.get());
-  struct stat after{}, named{};
-  if (g_cancellable_is_cancelled(cancel)
-      || ::fstat(input.get(), &after) < 0
-      || ::lstat(path->c_str(), &named) < 0
-      || stamp(before) != stamp(after)
-      || stamp(before) != stamp(named)) {
+  if (!stampValid()) {
     return {};
   }
   if (!success) {
@@ -556,7 +414,16 @@ luciole::probePreviewMetadata(const DirectoryEntry& entry, ThumbnailOptions opti
     return fields;
   }
   const std::string_view data(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-  auto extra = image ? imageFields(data) : media ? parseMediaMetadata(data) : parsePdfMetadata(data);
+  MetadataFields extra;
+  if (image) {
+    extra = imageFields(data);
+  } else if (media) {
+    const auto probe = parseMediaProbe(data);
+    rememberMediaProbe(probeStamp, probe);
+    extra = mediaProbeFields(probe);
+  } else {
+    extra = parsePdfMetadata(data);
+  }
   extra.insert(extra.end(), std::make_move_iterator(fields.begin()), std::make_move_iterator(fields.end()));
   return extra;
 }
@@ -600,6 +467,11 @@ luciole::probeEntryMediaFacts(const std::string& path, const std::string& conten
     }
     return facts;
   }
+  // The preview's media branch shares this extraction through the stamp-keyed cache; a changed stamp re-probes.
+  const auto stampText = stamp(before);
+  if (const auto cached = cachedMediaProbe(stampText)) {
+    return unchanged() ? cached->facts : EntryMedia{};
+  }
   const GString temporary(g_dir_make_tmp("luciole-media-facts-XXXXXXX", nullptr));
   if (!temporary) {
     return {};
@@ -619,5 +491,7 @@ luciole::probeEntryMediaFacts(const std::string& path, const std::string& conten
   if (!bytes) {
     return {};
   }
-  return parseMediaFacts(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+  const auto probe = parseMediaProbe(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+  rememberMediaProbe(stampText, probe);
+  return probe.facts;
 }
