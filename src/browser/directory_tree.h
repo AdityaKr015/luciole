@@ -3,6 +3,7 @@
 #include "browser/directory_model.h"
 
 #include <map>
+#include <unordered_map>
 
 namespace luciole {
   struct TreeRowInfo {
@@ -15,6 +16,7 @@ namespace luciole {
   public:
     static constexpr std::size_t maxBranches = 16, maxDepth = 16, maxChildren = 2048, maxLoading = 4;
     explicit DirectoryTree(DirectoryModel& model, bool foldersOnly = false);
+    DirectoryTree(DirectoryModel& model, DirectorySession::MediaFactsCheck mediaFacts, bool foldersOnly = false);
     ~DirectoryTree();
     void setRoot(DirectorySnapshot snapshot);
     void clear();
@@ -24,6 +26,7 @@ namespace luciole {
     bool expand(EntryId id);
     bool collapse(EntryId id);
     void refresh();
+    bool requestMetadata(EntryId id, std::uint8_t details);
     TreeRowInfo row(EntryId id) const;
     void setChangedCallback(std::function<void()> callback) { m_changed = std::move(callback); }
     std::size_t branches() const { return m_nodes.size(); }
@@ -33,13 +36,19 @@ namespace luciole {
 
   private:
     struct Node;
+    struct ChildOwner {
+      EntryId parent;
+      std::size_t index;
+    };
     void publish();
     void pump();
     bool cycle(const DirectoryEntry& entry) const;
     DirectoryModel& m_model;
     bool m_foldersOnly = false, m_pumping = false;
+    DirectorySession::MediaFactsCheck m_mediaFacts;
     DirectorySnapshot m_root;
     std::map<EntryId, std::unique_ptr<Node>> m_nodes;
+    std::unordered_map<EntryId, ChildOwner> m_childOwners;
     std::shared_ptr<EntryId> m_nextId = std::make_shared<EntryId>(EntryId{1} << 62);
     std::optional<std::pair<EntryId, std::string>> m_rejected;
     std::function<void()> m_changed;

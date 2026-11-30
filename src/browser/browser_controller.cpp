@@ -32,7 +32,8 @@ luciole::BrowserController::BrowserController(
     SortOptions sort, bool showHidden, bool showBackups, DirectorySession::MediaFactsCheck mediaFacts,
     const FolderTotalsService::NetworkFilesystemCheck& networkCheck
 )
-    : m_activation(std::make_shared<ActivationState>()), m_session(0, {}, {}, std::move(mediaFacts)) {
+    : m_activation(std::make_shared<ActivationState>()), m_mediaFacts(std::move(mediaFacts)),
+      m_session(0, {}, {}, m_mediaFacts) {
   m_activation->resolved = [this](
                                EntryId id, const Location& target, std::uint64_t context,
                                const std::expected<FileType, FileError>& type
@@ -105,9 +106,14 @@ luciole::BrowserController::BrowserController(
     }
   });
   m_model.setMetadataRequestedCallback([this](std::size_t index, EntryId id, std::uint8_t details) {
-    if (!m_searchActive && !m_tree) {
-      m_session.requestMetadata(index, id, details);
+    if (m_searchActive) {
+      return;
     }
+    if (m_tree && m_query.empty() && m_model.treeParent(id)) {
+      m_tree->requestMetadata(id, details);
+      return;
+    }
+    m_session.requestMetadata(index, id, details);
   });
   m_model.setFolderSizeLookup([this](EntryId id) -> std::optional<std::uint64_t> {
     const auto* totals = folderSize(id);
@@ -1016,7 +1022,7 @@ void luciole::BrowserController::setExpandableFolders(bool enabled) {
   }
   m_tree.reset();
   if (enabled) {
-    m_tree = std::make_unique<DirectoryTree>(m_model);
+    m_tree = std::make_unique<DirectoryTree>(m_model, m_mediaFacts);
   }
   updateMetadataPolicy();
   if (m_query.empty()) {
