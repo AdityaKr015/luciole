@@ -1228,7 +1228,7 @@ namespace {
       const auto action = luciole::sortFieldAction(field);
       TEST_CHECK(luciole::sortActionField(action) == field);
       const auto& definition = luciole::ActionRegistry::definition(action);
-      TEST_CHECK(definition.action == action && !definition.label.empty() && !definition.glyph.empty());
+      TEST_CHECK(definition.action == action && !definition.labelKey.empty() && !definition.glyph.empty());
     }
   }
 } // namespace

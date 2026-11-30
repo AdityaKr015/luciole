@@ -444,7 +444,7 @@ namespace {
   void testDetailsColumnTables() {
     for (const auto column : luciole::kDefaultDetailsColumnOrder) {
       TEST_CHECK(!luciole::detailsColumnName(column).empty());
-      TEST_CHECK(!luciole::detailsColumnLabel(column).empty());
+      TEST_CHECK(!luciole::detailsColumnLabelKey(column).empty());
       TEST_CHECK(!luciole::detailsColumnGlyph(column).empty());
     }
     for (const auto field : luciole::kColumnSortFields) {

@@ -598,75 +598,75 @@ namespace {
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Location),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Location)); }},
       {.action = A::SortDimensions,
-       .label = "Dimensions",
+       .labelKey = "common.dimensions",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Dimensions),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Dimensions)); }},
       {.action = A::SortDuration,
-       .label = "Duration",
+       .labelKey = "common.duration",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Duration),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Duration)); }},
       {.action = A::SortBitRate,
-       .label = "Bit Rate",
+       .labelKey = "common.bit-rate",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::BitRate),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::BitRate)); }},
       {.action = A::SortAudioCodec,
-       .label = "Audio Codec",
+       .labelKey = "common.audio-codec",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::AudioCodec),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::AudioCodec)); }},
       {.action = A::SortVideoCodec,
-       .label = "Video Codec",
+       .labelKey = "common.video-codec",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::VideoCodec),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::VideoCodec)); }},
       {.action = A::SortDatePhotographed,
-       .label = "Date Photographed",
+       .labelKey = "common.date-photographed",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::DatePhotographed),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::DatePhotographed)); }},
       {.action = A::SortWidth,
-       .label = "Width",
+       .labelKey = "common.width",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Width),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Width)); }},
       {.action = A::SortHeight,
-       .label = "Height",
+       .labelKey = "common.height",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Height),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Height)); }},
       {.action = A::SortOrientation,
-       .label = "Orientation",
+       .labelKey = "common.orientation",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Orientation),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Orientation)); }},
       {.action = A::SortAlbum,
-       .label = "Album",
+       .labelKey = "common.album",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Album),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Album)); }},
       {.action = A::SortArtist,
-       .label = "Artist",
+       .labelKey = "common.artist",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Artist),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Artist)); }},
       {.action = A::SortGenre,
-       .label = "Genre",
+       .labelKey = "common.genre",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Genre),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Genre)); }},
       {.action = A::SortReleaseYear,
-       .label = "Release Year",
+       .labelKey = "common.release-year",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::ReleaseYear),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::ReleaseYear)); }},
       {.action = A::SortTrack,
-       .label = "Track",
+       .labelKey = "common.track",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::Track),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::Track)); }},
       {.action = A::SortAspectRatio,
-       .label = "Aspect Ratio",
+       .labelKey = "common.aspect-ratio",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::AspectRatio),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::AspectRatio)); }},
       {.action = A::SortColorSpace,
-       .label = "Color Space",
+       .labelKey = "common.color-space",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::ColorSpace),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::ColorSpace)); }},
       {.action = A::SortFrameRate,
-       .label = "Frame Rate",
+       .labelKey = "common.frame-rate",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::FrameRate),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::FrameRate)); }},
       {.action = A::SortPixelFormat,
-       .label = "Pixel Format",
+       .labelKey = "common.pixel-format",
        .glyph = luciole::sortFieldGlyph(luciole::SortField::PixelFormat),
        .rule = [](const C& c, const R&) { return checked(sortField(c, luciole::SortField::PixelFormat)); }},
       {.action = A::Ascending,
@@ -1353,6 +1353,24 @@ bool luciole::recentAction(BrowserAction action) {
   case A::SortGroup:
   case A::SortPermissions:
   case A::SortLocation:
+  case A::SortDimensions:
+  case A::SortDuration:
+  case A::SortBitRate:
+  case A::SortAudioCodec:
+  case A::SortVideoCodec:
+  case A::SortDatePhotographed:
+  case A::SortWidth:
+  case A::SortHeight:
+  case A::SortOrientation:
+  case A::SortAlbum:
+  case A::SortArtist:
+  case A::SortGenre:
+  case A::SortReleaseYear:
+  case A::SortTrack:
+  case A::SortAspectRatio:
+  case A::SortColorSpace:
+  case A::SortFrameRate:
+  case A::SortPixelFormat:
   case A::Ascending:
   case A::Descending:
   case A::FoldersFirst:
