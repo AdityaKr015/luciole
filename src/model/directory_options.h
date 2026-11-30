@@ -157,33 +157,15 @@ namespace luciole {
   };
 
   inline constexpr std::array<std::string_view, kDetailsColumnCount> kDetailsColumnLabelKeys{
-      "common.type",
-      "common.size",
-      "common.modified",
-      "common.accessed",
-      "common.created",
-      "common.owner",
-      "common.group",
-      "common.permissions",
-      "common.location",
-      "common.dimensions",
-      "common.duration",
-      "common.bit-rate",
-      "common.audio-codec",
-      "common.video-codec",
-      "common.date-photographed",
-      "common.width",
-      "common.height",
-      "common.orientation",
-      "common.album",
-      "common.artist",
-      "common.genre",
-      "common.release-year",
-      "common.track",
-      "common.aspect-ratio",
-      "common.color-space",
-      "common.frame-rate",
-      "common.pixel-format"
+      "common.type",         "common.size",        "common.modified",
+      "common.accessed",     "common.created",     "common.owner",
+      "common.group",        "common.permissions", "common.location",
+      "common.dimensions",   "common.duration",    "common.bit-rate",
+      "common.audio-codec",  "common.video-codec", "common.date-photographed",
+      "common.width",        "common.height",      "common.orientation",
+      "common.album",        "common.artist",      "common.genre",
+      "common.release-year", "common.track",       "common.aspect-ratio",
+      "common.color-space",  "common.frame-rate",  "common.pixel-format"
   };
   inline constexpr std::array<std::string_view, kDetailsColumnCount> kDetailsColumnGlyphs{
       "category",
