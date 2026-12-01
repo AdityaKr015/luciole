@@ -771,6 +771,31 @@ namespace {
     TEST_CHECK(luciole::folderSizeItemLimit(10000) == 10000);
   }
 
+  void testDiskUsageLimit() {
+    Fixture fixture;
+    fixture.write("config.toml", "");
+    const auto defaults = luciole::loadSettings(fixture.paths());
+    TEST_CHECK(defaults && defaults->browser.diskUsageLimit == 2000000);
+    for (const int limit : luciole::kDiskUsageLimits) {
+      fixture.write("config.toml", "[browser]\ndisk_usage_limit = " + std::to_string(limit) + "\n");
+      const auto loaded = luciole::loadSettings(fixture.paths());
+      TEST_CHECK(loaded && loaded->browser.diskUsageLimit == limit);
+    }
+    for (const auto* value : {"-1", "1", "3000000", "2000000.0", "true", "'0'"}) {
+      fixture.write("config.toml", std::string("[browser]\ndisk_usage_limit = ") + value + "\n");
+      TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
+    }
+    fixture.write("config.toml", "");
+    luciole::ConfigService config(fixture.paths());
+    TEST_CHECK(config.reload());
+    const std::array unlimited{luciole::OverrideEdit{luciole::BrowserPreference::DiskUsageLimit, 0}};
+    TEST_CHECK(config.saveOverrides(unlimited) == luciole::AtomicWriteState::Durable);
+    const auto saved = luciole::loadSettings(fixture.paths());
+    TEST_CHECK(saved && saved->browser.diskUsageLimit == 0);
+    TEST_CHECK(luciole::diskUsageItemLimit(0) == std::numeric_limits<std::size_t>::max());
+    TEST_CHECK(luciole::diskUsageItemLimit(2000000) == 2000000);
+  }
+
   void testSidebarWidth() {
     using Preference = luciole::BrowserPreference;
     using State = luciole::AtomicWriteState;
@@ -1967,6 +1992,7 @@ int main() {
     testGridIconSize();
     testRowIconSizes();
     testFolderSizeLimit();
+    testDiskUsageLimit();
     testSidebarWidth();
     testSidebarVisibility();
     testNetworkVisibility();

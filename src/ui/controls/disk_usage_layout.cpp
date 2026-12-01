@@ -146,14 +146,14 @@ namespace {
 
           if (!item.aggregated && depth + 1 < maxDepth && iw >= kMinNestedParentWidth && ih >= kMinNestedParentHeight) {
             const auto& node = tree.nodes[item.nodeIndex];
-            if (node.directory && node.childCount > 0) {
+            const auto nested = tree.childrenOf(item.nodeIndex);
+            if (!nested.empty()) {
               std::vector<LayoutItem> childItems;
               std::uint64_t otherBytes = 0;
               std::uint32_t otherCount = 0;
               std::uint32_t firstOther = 0;
               const auto parentBytes = static_cast<double>(node.bytes);
-              for (std::uint32_t c = 0; c < node.childCount; ++c) {
-                const auto childIdx = tree.children[node.firstChild + c];
+              for (const auto childIdx : nested) {
                 const auto& child = tree.nodes[childIdx];
                 if (child.bytes == 0) {
                   continue;
@@ -220,12 +220,13 @@ namespace {
       return;
     }
     const auto& parent = tree.nodes[parentIndex];
-    if (parent.childCount == 0) {
+    const auto children = tree.childrenOf(parentIndex);
+    if (children.empty()) {
       return;
     }
     std::uint64_t childrenTotal = 0;
-    for (std::uint32_t i = 0; i < parent.childCount; ++i) {
-      childrenTotal += tree.nodes[tree.children[parent.firstChild + i]].bytes;
+    for (const auto child : children) {
+      childrenTotal += tree.nodes[child].bytes;
     }
     if (childrenTotal == 0) {
       return;
@@ -233,8 +234,8 @@ namespace {
     const auto denom = static_cast<double>(std::max(parent.bytes, childrenTotal));
 
     float angle = startAngle;
-    for (std::uint32_t i = 0; i < parent.childCount; ++i) {
-      const auto childIdx = tree.children[parent.firstChild + i];
+    for (std::uint32_t i = 0; i < children.size(); ++i) {
+      const auto childIdx = children[i];
       const auto& child = tree.nodes[childIdx];
       if (child.bytes == 0) {
         continue;
@@ -255,7 +256,7 @@ namespace {
            .depth = depth,
            .colorSlot = slot}
       );
-      if (child.directory && child.childCount > 0 && depth + 1 < maxDepth) {
+      if (!tree.childrenOf(childIdx).empty() && depth + 1 < maxDepth) {
         buildSunburstRing(
             tree, childIdx, angle, childSweep, static_cast<std::uint8_t>(depth + 1), maxDepth, slot, maxSeenDepth, out
         );
@@ -286,7 +287,8 @@ std::vector<luciole::TreemapRect> luciole::computeTreemapLayout(
     return result;
   }
   const auto& root = tree.nodes[rootIndex];
-  if (root.childCount == 0) {
+  const auto children = tree.childrenOf(rootIndex);
+  if (children.empty()) {
     return result;
   }
 
@@ -296,8 +298,8 @@ std::vector<luciole::TreemapRect> luciole::computeTreemapLayout(
   std::uint32_t firstOther = 0;
   const auto rootBytes = static_cast<double>(root.bytes);
 
-  for (std::uint32_t i = 0; i < root.childCount; ++i) {
-    const auto childIdx = tree.children[root.firstChild + i];
+  for (std::uint32_t i = 0; i < children.size(); ++i) {
+    const auto childIdx = children[i];
     const auto& child = tree.nodes[childIdx];
     if (child.bytes == 0) {
       continue;

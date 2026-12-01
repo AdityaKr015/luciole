@@ -69,6 +69,7 @@ namespace luciole {
     bool expandableFolders = false;
     bool calculateFolderSizes = true;
     int folderSizeLimit = kDefaultFolderSizeLimit; // 0 counts every item.
+    int diskUsageLimit = kDefaultDiskUsageLimit;   // 0 scans every item.
     bool showPreview = true;
     // File picker windows keep their own preview visibility and layout.
     bool chooserShowPreview = false;
@@ -164,6 +165,7 @@ namespace luciole {
     ExpandableFolders,
     CalculateFolderSizes,
     FolderSizeLimit,
+    DiskUsageLimit,
     ShowPreview,
     ChooserShowPreview,
     ChooserStartFolder,
@@ -285,6 +287,7 @@ namespace luciole {
     static constexpr PreferenceKey<bool> ExpandableFolders{Id::ExpandableFolders};
     static constexpr PreferenceKey<bool> CalculateFolderSizes{Id::CalculateFolderSizes};
     static constexpr PreferenceKey<int> FolderSizeLimit{Id::FolderSizeLimit};
+    static constexpr PreferenceKey<int> DiskUsageLimit{Id::DiskUsageLimit};
     static constexpr PreferenceKey<bool> ShowPreview{Id::ShowPreview};
     static constexpr PreferenceKey<bool> ChooserShowPreview{Id::ChooserShowPreview};
     static constexpr PreferenceKey<luciole::ChooserStartFolder> ChooserStartFolder{Id::ChooserStartFolder};

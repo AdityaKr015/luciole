@@ -451,6 +451,11 @@ namespace {
           {[](int value) { return std::ranges::contains(luciole::kFolderSizeLimits, value); },
            "expected 0 or 10000, 100000, 1000000, or 10000000"}
       ),
+      describe(
+          P::DiskUsageLimit, "disk_usage_limit", [](S& s) -> auto& { return s.diskUsageLimit; },
+          {[](int value) { return std::ranges::contains(luciole::kDiskUsageLimits, value); },
+           "expected 0 or 10000, 100000, 1000000, 2000000, or 10000000"}
+      ),
       describe(P::ShowPreview, "show_preview", [](S& s) -> auto& { return s.showPreview; }),
       describe(P::ChooserShowPreview, "chooser_show_preview", [](S& s) -> auto& { return s.chooserShowPreview; }),
       describe(

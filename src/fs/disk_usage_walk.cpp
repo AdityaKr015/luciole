@@ -1,36 +1,30 @@
 #include "fs/disk_usage_walk.h"
 
 #include "fs/file_error.h"
+#include "fs/parallel_tree_walk.h"
 #include "fs/posix_fd.h"
+#include "fs/storage_kind.h"
 #include "i18n/i18n.h"
 
 #include <algorithm>
-#include <cerrno>
+#include <atomic>
 #include <cstdint>
-#include <dirent.h>
 #include <fcntl.h>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
-#include <unistd.h>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace {
-  struct CloseDirectory {
-    void operator()(DIR* value) const { ::closedir(value); }
-  };
-
-  struct DeviceInodeHash {
-    std::size_t operator()(const std::pair<dev_t, ino_t>& key) const noexcept {
-      const auto h1 = std::hash<std::uint64_t>{}(static_cast<std::uint64_t>(key.first));
-      const auto h2 = std::hash<std::uint64_t>{}(static_cast<std::uint64_t>(key.second));
-      return h1 ^ (h2 * 0x9E3779B97F4A7C15ULL + (h1 << 6U) + (h1 >> 2U));
-    }
-  };
+  // Callers see one snapshot per this many items, from whichever thread counted them.
+  constexpr std::uint64_t kProgressInterval = 128;
+  // Node numbers are 32-bit, and the highest one means "no parent".
+  constexpr std::size_t kMaxNodes = luciole::kDiskUsageNoParent;
 
   std::uint64_t allocatedBytes(const struct stat& st) {
     if (st.st_blocks <= 0) {
@@ -53,16 +47,51 @@ namespace {
     }
   }
 
-  class Walker {
+  // One name of a file with several hard links. Which name holds the size is settled after the scan, because threads
+  // reach the names in no fixed order. Every node is on the root's filesystem, so the inode alone identifies a file.
+  struct LinkedName {
+    ino_t inode;
+    std::uint32_t node;
+  };
+
+  struct SizedChild {
+    std::uint64_t bytes;
+    std::string_view name;
+    std::uint32_t node;
+  };
+  using Nodes = luciole::DiskUsageBlocks<luciole::DiskUsageNode>;
+
+  // Counts one thread gathered since it last reported; merged into the shared snapshot under the report lock.
+  struct Tally {
+    std::uint64_t bytes = 0, files = 0, folders = 0, unavailable = 0, skippedMounts = 0, sinceReport = 0;
+    bool overflow = false;
+    std::string error;
+  };
+
+  struct Worker : luciole::WalkThread {
+    Tally tally;
+    luciole::DiskUsageNames names;
+    std::vector<LinkedName> links;
+  };
+
+  // Builds the tree from what the shared traversal lists. A node's number is the item number it reserved, so a
+  // folder always has a lower number than its contents.
+  class Walker final : public luciole::TreeWalkVisitor {
   public:
     Walker(
         luciole::Location root, const luciole::CancelToken& token,
-        const std::function<void(const luciole::DiskUsageSnapshot&)>& progress, luciole::DiskUsageLimits limits
+        const std::function<void(const luciole::DiskUsageSnapshot&)>& progress, luciole::DiskUsageLimits limits,
+        luciole::WalkThreads threads
     )
-        : m_root(std::move(root)), m_token(token), m_progress(progress), m_limits(limits) {
+        : m_root(std::move(root)), m_token(token), m_progress(progress),
+          m_walk(
+              *this, token, {.items = std::min(limits.items, kMaxNodes), .depth = limits.depth, .threads = threads}
+          ) {
       m_result.root = m_root;
       m_result.phase = luciole::DiskUsagePhase::Running;
     }
+    Walker(const Walker&) = delete;
+    Walker& operator=(const Walker&) = delete;
 
     luciole::DiskUsageSnapshot run() {
       if (!m_root.isNative() || m_root.isTrash() || !m_root.nativePath()) {
@@ -86,8 +115,6 @@ namespace {
       }
 
       m_rootDev = rootStat.st_dev;
-      m_directories.emplace(rootStat.st_dev, rootStat.st_ino);
-
       auto tree = std::make_shared<luciole::DiskUsageTree>();
       tree->root = m_root;
       struct statvfs vfs{};
@@ -97,185 +124,272 @@ namespace {
         tree->filesystemFreeBytes = static_cast<std::uint64_t>(vfs.f_bavail) * frsize;
       }
 
-      luciole::DiskUsageNode rootNode;
-      rootNode.name = m_root.displayName().value_or(rootPath);
-      rootNode.directory = true;
-      rootNode.bytes = allocatedBytes(rootStat);
-      m_nodes.push_back(std::move(rootNode));
-      addSaturating(m_result.bytes, m_nodes[0].bytes, m_result.overflow);
-      ++m_items;
+      Worker worker;
+      if (m_walk.reserveItem()) {
+        m_walk.firstVisit(rootStat);
+        const auto bytes = allocatedBytes(rootStat);
+        m_nodes.store(
+            0,
+            {.text = worker.names.keep(m_root.displayName().value_or(rootPath)),
+             .bytes = bytes,
+             .parent = luciole::kDiskUsageNoParent,
+             .folder = m_folderCount++}
+        );
+        m_folders.store(0, {});
+        addSaturating(worker.tally.bytes, bytes, worker.tally.overflow);
+        auto pinned = std::make_shared<const luciole::OpenFolder>(std::move(rootFd), rootStat, nullptr);
+        m_walk.schedule(
+            worker, {.parent = std::move(pinned), .name = ".", .baseline = rootStat, .depth = 0, .path = {}, .node = 0}
+        );
+        m_walk.drain(worker);
+      }
+      m_walk.finish();
 
-      walkDirectory(rootFd.get(), 0, 0);
+      collect(worker, *tree);
+      for (const auto& helper : m_walk.helperThreads()) {
+        collect(static_cast<Worker&>(*helper), *tree);
+      }
+      m_nodes.setSize(m_walk.reservedItems());
+      m_folders.setSize(m_folderCount.load());
+      tree->nodes = std::move(m_nodes);
+      tree->folders = std::move(m_folders);
+      settleHardLinks(tree->nodes);
+      rollUp(*tree);
+      listChildren(*tree);
 
-      rollUpAndPack(*tree);
-      m_result.bytes = tree->nodes[0].bytes;
-      m_result.files = tree->nodes[0].files;
-      m_result.folders = tree->nodes[0].folders;
+      if (!tree->nodes.empty()) {
+        m_result.bytes = tree->nodes[0].bytes;
+        m_result.files = tree->folders[0].files;
+        m_result.folders = tree->folders[0].folders;
+      }
+      m_result.changed = m_walk.takeChanges();
+      m_result.limited = m_walk.limited();
       m_result.tree = std::move(tree);
       m_result.phase = m_token.cancelled() ? luciole::DiskUsagePhase::Cancelled : luciole::DiskUsagePhase::Complete;
       m_progress(m_result);
       return m_result;
     }
 
-    void recordFailure(const luciole::FileError& error) {
+    std::unique_ptr<luciole::WalkThread> startThread() override { return std::make_unique<Worker>(); }
+
+    void visit(
+        luciole::WalkThread& thread, const luciole::FolderTask& listed,
+        const std::shared_ptr<const luciole::OpenFolder>& folder, std::string_view name, const struct stat& value
+    ) override {
+      auto& worker = static_cast<Worker&>(thread);
+      auto& tally = worker.tally;
+      if (value.st_dev != m_rootDev) {
+        ++tally.skippedMounts;
+        return;
+      }
+      const bool directory = S_ISDIR(value.st_mode);
+      if (directory && !m_walk.firstVisit(value)) {
+        ++tally.unavailable; // Directory alias or cycle: no duplicate subtree.
+        return;
+      }
+      const auto item = m_walk.reserveItem();
+      if (!item) {
+        return;
+      }
+      const auto index = static_cast<std::uint32_t>(*item);
+      luciole::DiskUsageNode node{
+          .text = worker.names.keep(name), .bytes = allocatedBytes(value), .parent = listed.node
+      };
+      // Only the thread listing a folder counts into its record, so these direct counts need no lock.
+      auto& parent = m_folders[m_nodes[listed.node].folder];
+      auto counted = node.bytes;
+      if (directory) {
+        node.folder = m_folderCount++;
+        m_folders.store(node.folder, {});
+        ++parent.folders;
+        ++tally.folders;
+      } else {
+        if (S_ISREG(value.st_mode)) {
+          ++parent.files;
+          ++tally.files;
+        }
+        if (value.st_nlink > 1) {
+          worker.links.push_back({.inode = value.st_ino, .node = index});
+          // Until the owner is settled, progress counts a share per name, which adds up once every name is seen.
+          counted /= value.st_nlink;
+        }
+      }
+      m_nodes.store(index, node);
+      addSaturating(tally.bytes, counted, tally.overflow);
+      if (directory) {
+        m_walk.schedule(
+            worker,
+            {.parent = folder,
+             .name = std::string(name),
+             .baseline = value,
+             .depth = listed.depth + 1,
+             .path = {},
+             .node = index}
+        );
+      }
+      if (++tally.sinceReport >= kProgressInterval) {
+        report(tally);
+      }
+    }
+
+    void
+    failed(luciole::WalkThread& thread, const luciole::FolderTask* task, const luciole::FileError& error) override {
       if (error.kind == luciole::FileErrorKind::Cancelled) {
         return;
       }
-      ++m_result.unavailable;
+      auto& tally = static_cast<Worker&>(thread).tally;
+      if (task != nullptr) {
+        m_folders[m_nodes[task->node].folder].unreadable = true;
+      }
+      ++tally.unavailable;
+      if (tally.error.empty()) {
+        tally.error = error.message.substr(0, 256);
+      }
+    }
+
+    void idle(luciole::WalkThread& thread) override { report(static_cast<Worker&>(thread).tally); }
+
+  private:
+    void report(Tally& tally) {
+      const std::scoped_lock lock(m_reportMutex);
+      addSaturating(m_result.bytes, tally.bytes, m_result.overflow);
+      m_result.files += tally.files;
+      m_result.folders += tally.folders;
+      m_result.unavailable += tally.unavailable;
+      m_result.skippedMounts += tally.skippedMounts;
+      m_result.overflow |= tally.overflow;
       if (m_result.error.empty()) {
-        m_result.error = error.message.substr(0, 256);
+        m_result.error = std::move(tally.error);
       }
+      tally = {};
+      // Inside the lock so snapshots stay monotonic and callers never see two threads at once.
+      m_progress(m_result);
     }
 
-    void walkDirectory(int fd, std::uint32_t nodeIndex, std::size_t depth) {
-      if (depth >= m_limits.depth) {
-        m_result.limited = true;
-        return;
+    void collect(Worker& worker, luciole::DiskUsageTree& tree) {
+      report(worker.tally);
+      worker.names.moveInto(tree.names);
+      std::ranges::move(worker.links, std::back_inserter(m_links));
+      worker.links = {};
+    }
+
+    // Path order of two different non-folders: compares their ancestors just below the deepest folder holding both.
+    static bool pathBefore(const Nodes& nodes, std::uint32_t a, std::uint32_t b) {
+      const auto depth = [&nodes](std::uint32_t index) {
+        std::size_t levels = 0;
+        for (; nodes[index].parent != luciole::kDiskUsageNoParent; index = nodes[index].parent) {
+          ++levels;
+        }
+        return levels;
+      };
+      auto depthA = depth(a);
+      auto depthB = depth(b);
+      for (; depthA > depthB; --depthA) {
+        a = nodes[a].parent;
       }
-
-      const int descriptor = ::openat(fd, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-      if (descriptor < 0) {
-        m_nodes[nodeIndex].unreadable = true;
-        recordFailure(luciole::errnoError(errno));
-        return;
+      for (; depthB > depthA; --depthB) {
+        b = nodes[b].parent;
       }
-
-      const std::unique_ptr<DIR, CloseDirectory> directory(::fdopendir(descriptor));
-      if (!directory) {
-        const int code = errno;
-        ::close(descriptor);
-        m_nodes[nodeIndex].unreadable = true;
-        recordFailure(luciole::errnoError(code));
-        return;
+      while (nodes[a].parent != nodes[b].parent) {
+        a = nodes[a].parent;
+        b = nodes[b].parent;
       }
+      return nodes[a].name() < nodes[b].name();
+    }
 
-      while (!m_token.cancelled()) {
-        errno = 0;
-        const auto* item = ::readdir(directory.get());
-        if (item == nullptr) {
-          if (errno != 0) {
-            m_nodes[nodeIndex].unreadable = true;
-            recordFailure(luciole::errnoError(errno));
-          }
-          break;
-        }
-        const std::string_view nameView(item->d_name);
-        if (nameView == "." || nameView == "..") {
-          continue;
-        }
-        // Flag the limit only when an entry is actually left out.
-        if (m_items >= m_limits.items) {
-          m_result.limited = true;
-          break;
-        }
-
-        struct stat st{};
-        if (::fstatat(::dirfd(directory.get()), item->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
-          recordFailure(luciole::errnoError(errno));
-          continue;
-        }
-        if (st.st_dev != m_rootDev) {
-          ++m_result.skippedMounts;
-          continue;
-        }
-
-        const auto childIndex = static_cast<std::uint32_t>(m_nodes.size());
-        luciole::DiskUsageNode childNode;
-        childNode.name = std::string(nameView);
-        childNode.parent = nodeIndex;
-
-        if (S_ISDIR(st.st_mode)) {
-          if (!m_directories.emplace(st.st_dev, st.st_ino).second) {
-            ++m_result.unavailable;
-            continue;
-          }
-          try {
-            const auto childFd =
-                luciole::checkedFd(::openat(::dirfd(directory.get()), item->d_name, O_PATH | O_NOFOLLOW | O_CLOEXEC));
-            if (!luciole::sameIdentity(st, luciole::statFd(childFd.get()))) {
-              recordFailure(luciole::errnoError(ESTALE));
-              continue;
+    // Counts each hard-linked file once, under the first of its paths when compared name by name in byte order, so
+    // the same tree always puts the size in the same place whichever thread reached a name first.
+    void settleHardLinks(Nodes& nodes) {
+      std::ranges::sort(m_links, {}, &LinkedName::inode);
+      for (auto first = m_links.begin(); first != m_links.end();) {
+        const auto last = std::find_if(first, m_links.end(), [inode = first->inode](const auto& link) {
+          return link.inode != inode;
+        });
+        if (last - first > 1) {
+          auto owner = first->node;
+          for (auto link = first + 1; link != last; ++link) {
+            if (pathBefore(nodes, link->node, owner)) {
+              owner = link->node;
             }
-            ++m_items;
-            childNode.directory = true;
-            childNode.bytes = allocatedBytes(st);
-            m_nodes.push_back(std::move(childNode));
-            ++m_result.folders;
-            addSaturating(m_result.bytes, m_nodes[childIndex].bytes, m_result.overflow);
-            walkDirectory(childFd.get(), childIndex, depth + 1);
-          } catch (const luciole::FileErrorException& error) {
-            recordFailure(error.error());
           }
-        } else {
-          ++m_items;
-          const bool regular = S_ISREG(st.st_mode);
-          childNode.files = regular ? 1 : 0;
-          std::uint64_t size = allocatedBytes(st);
-          if (st.st_nlink > 1 && !m_hardlinks.emplace(st.st_dev, st.st_ino).second) {
-            size = 0;
+          for (auto link = first; link != last; ++link) {
+            if (link->node != owner) {
+              nodes[link->node].bytes = 0;
+            }
           }
-          childNode.bytes = size;
-          m_nodes.push_back(std::move(childNode));
-          if (regular) {
-            ++m_result.files;
-          }
-          addSaturating(m_result.bytes, size, m_result.overflow);
         }
+        first = last;
+      }
+      m_links = {};
+    }
 
-        if (m_items % 128 == 0) {
-          m_progress(m_result);
+    // Adds every item's size, and every folder's direct counts, to the folders above it. Parents always have lower
+    // numbers than their children, so one pass from the highest number down finishes each folder before its parent.
+    void rollUp(luciole::DiskUsageTree& tree) {
+      auto& nodes = tree.nodes;
+      for (std::size_t i = nodes.size(); i-- > 1;) {
+        const auto& node = nodes[i];
+        auto& parent = nodes[node.parent];
+        addSaturating(parent.bytes, node.bytes, m_result.overflow);
+        if (node.directory()) {
+          const auto& folder = tree.folders[node.folder];
+          auto& above = tree.folders[parent.folder];
+          above.files += folder.files;
+          above.folders += folder.folders;
         }
       }
     }
 
-    void rollUpAndPack(luciole::DiskUsageTree& tree) {
-      const std::size_t count = m_nodes.size();
-      // Nodes are appended in pre-order (parents always precede children), so reverse iteration rolls up bottom-up.
-      for (std::size_t i = count; i-- > 1;) {
-        const auto parent = m_nodes[i].parent;
-        addSaturating(m_nodes[parent].bytes, m_nodes[i].bytes, m_result.overflow);
-        m_nodes[parent].files += m_nodes[i].files;
-        m_nodes[parent].folders += m_nodes[i].folders + (m_nodes[i].directory ? 1ULL : 0ULL);
-      }
-
-      // Counting sort by parent: every non-root node is exactly one child reference.
-      std::vector<std::uint32_t> cursor(count, 0);
+    // Fills each folder's child list, largest first. Every non-root node is exactly one child reference.
+    void listChildren(luciole::DiskUsageTree& tree) {
+      auto& nodes = tree.nodes;
+      auto& folders = tree.folders;
+      const std::size_t count = nodes.size();
       for (std::size_t i = 1; i < count; ++i) {
-        ++m_nodes[m_nodes[i].parent].childCount;
+        ++folders[nodes[nodes[i].parent].folder].childCount;
       }
+      // firstChild starts one past each folder's range and counts down while children are placed, which saves a
+      // separate cursor per node.
       std::uint32_t offset = 0;
-      for (std::size_t i = 0; i < count; ++i) {
-        m_nodes[i].firstChild = offset;
-        offset += m_nodes[i].childCount;
+      for (std::size_t f = 0; f < folders.size(); ++f) {
+        offset += folders[f].childCount;
+        folders[f].firstChild = offset;
       }
       tree.children.resize(count > 0 ? count - 1 : 0);
-      for (std::size_t i = 1; i < count; ++i) {
-        const auto parent = m_nodes[i].parent;
-        tree.children[m_nodes[parent].firstChild + cursor[parent]++] = static_cast<std::uint32_t>(i);
+      for (std::size_t i = count; i-- > 1;) {
+        auto& parent = folders[nodes[nodes[i].parent].folder];
+        tree.children[--parent.firstChild] = static_cast<std::uint32_t>(i);
       }
-      for (std::size_t i = 0; i < count; ++i) {
-        const auto first = tree.children.begin() + m_nodes[i].firstChild;
-        std::sort(first, first + m_nodes[i].childCount, [this](std::uint32_t a, std::uint32_t b) {
-          if (m_nodes[a].bytes != m_nodes[b].bytes) {
-            return m_nodes[a].bytes > m_nodes[b].bytes;
-          }
-          return m_nodes[a].name < m_nodes[b].name;
+      // Sorted through a compact copy of each child's size and name: sizes are whole disk blocks, so ties are
+      // common, and comparing through the nodes would jump across the whole tree for every comparison.
+      std::vector<SizedChild> sorted;
+      for (std::size_t f = 0; f < folders.size(); ++f) {
+        const auto first = tree.children.begin() + folders[f].firstChild;
+        const auto last = first + folders[f].childCount;
+        sorted.clear();
+        for (auto child = first; child != last; ++child) {
+          sorted.push_back({.bytes = nodes[*child].bytes, .name = nodes[*child].name(), .node = *child});
+        }
+        std::ranges::sort(sorted, [](const SizedChild& a, const SizedChild& b) {
+          return a.bytes != b.bytes ? a.bytes > b.bytes : a.name < b.name;
         });
+        std::ranges::transform(sorted, first, &SizedChild::node);
       }
-
-      tree.nodes = std::move(m_nodes);
     }
 
     luciole::Location m_root;
     const luciole::CancelToken& m_token;
     const std::function<void(const luciole::DiskUsageSnapshot&)>& m_progress;
-    luciole::DiskUsageLimits m_limits;
-    luciole::DiskUsageSnapshot m_result;
-    std::vector<luciole::DiskUsageNode> m_nodes;
-    std::unordered_set<std::pair<dev_t, ino_t>, DeviceInodeHash> m_directories;
-    std::unordered_set<std::pair<dev_t, ino_t>, DeviceInodeHash> m_hardlinks;
-    std::size_t m_items = 0;
     dev_t m_rootDev = 0;
+    Nodes m_nodes;
+    luciole::DiskUsageBlocks<luciole::DiskUsageFolder> m_folders;
+    std::atomic<std::uint32_t> m_folderCount = 0;
+    std::vector<LinkedName> m_links;
+
+    std::mutex m_reportMutex;
+    luciole::DiskUsageSnapshot m_result;
+    // Last member: its helpers are joined before anything they use is destroyed.
+    luciole::ParallelTreeWalk m_walk;
   };
 } // namespace
 
@@ -283,5 +397,10 @@ luciole::DiskUsageSnapshot luciole::walkDiskUsage(
     const Location& root, const CancelToken& token, const std::function<void(const DiskUsageSnapshot&)>& progress,
     DiskUsageLimits limits
 ) {
-  return Walker(root, token, progress, limits).run();
+  // Someone is waiting for this scan, so on solid-state storage it uses enough threads to keep the disk busy on a
+  // cold cache. A spinning disk would seek between them instead, and unknown storage keeps the usual count.
+  const auto path = root.nativePath();
+  const auto threads =
+      path && storageKind(*path) == StorageKind::SolidState ? WalkThreads::OverlapDiskReads : WalkThreads::PerCore;
+  return Walker(root, token, progress, limits, threads).run();
 }

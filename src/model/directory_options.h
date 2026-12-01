@@ -24,6 +24,11 @@ namespace luciole {
   constexpr std::size_t folderSizeItemLimit(int setting) {
     return setting > 0 ? static_cast<std::size_t>(setting) : std::numeric_limits<std::size_t>::max();
   }
+  // Items Disk Usage scans before showing a partial result; 0 scans every item. Each item stays in memory while
+  // the view is open, so the default keeps a scan to a few hundred megabytes.
+  inline constexpr std::array<int, 6> kDiskUsageLimits{10000, 100000, 1000000, 2000000, 10000000, 0};
+  inline constexpr int kDefaultDiskUsageLimit = 2000000;
+  constexpr std::size_t diskUsageItemLimit(int setting) { return folderSizeItemLimit(setting); }
   enum class ViewMode : std::uint8_t { List, Grid, Miller };
   enum class ViewDensity : std::uint8_t { Compact, Comfortable };
   enum class FilenameTruncation : std::uint8_t { Middle, End };

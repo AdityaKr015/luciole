@@ -2,10 +2,14 @@
 
 #include "fs/background_job.h"
 #include "fs/disk_usage_walk.h"
+#include "fs/heap_trim.h"
 #include "i18n/i18n.h"
 
 #include <algorithm>
+#include <cstring>
 #include <glib.h>
+#include <iterator>
+#include <limits>
 #include <mutex>
 #include <utility>
 
@@ -14,7 +18,59 @@ namespace {
     std::mutex mutex;
     luciole::DiskUsageSnapshot value;
   };
+  constexpr std::size_t kNameBlockBytes = 64 * 1024;
+  using NameLength = std::uint16_t;
 } // namespace
+
+std::string_view luciole::DiskUsageNode::name() const {
+  if (text == nullptr) {
+    return {};
+  }
+  NameLength length = 0;
+  std::memcpy(&length, text, sizeof(length));
+  return {text + sizeof(length), length};
+}
+
+const char* luciole::DiskUsageNames::keep(std::string_view name) {
+  // A file name is at most 255 bytes; only a root's display name could ever be longer.
+  name = name.substr(0, std::numeric_limits<NameLength>::max());
+  const auto needed = sizeof(NameLength) + name.size();
+  if (needed > m_free) {
+    const auto size = std::max(kNameBlockBytes, needed);
+    m_blocks.push_back(std::make_unique_for_overwrite<char[]>(size));
+    m_next = m_blocks.back().get();
+    m_free = size;
+  }
+  const auto length = static_cast<NameLength>(name.size());
+  char* kept = m_next;
+  std::memcpy(kept, &length, sizeof(length));
+  std::memcpy(kept + sizeof(length), name.data(), name.size());
+  m_next += needed;
+  m_free -= needed;
+  return kept;
+}
+
+void luciole::DiskUsageNames::moveInto(std::vector<std::unique_ptr<char[]>>& blocks) {
+  std::ranges::move(m_blocks, std::back_inserter(blocks));
+  m_blocks.clear();
+  m_next = nullptr;
+  m_free = 0;
+}
+
+const luciole::DiskUsageFolder* luciole::DiskUsageTree::folderOf(std::uint32_t index) const {
+  if (index >= nodes.size() || !nodes[index].directory()) {
+    return nullptr;
+  }
+  return &folders[nodes[index].folder];
+}
+
+std::span<const std::uint32_t> luciole::DiskUsageTree::childrenOf(std::uint32_t index) const {
+  const auto* folder = folderOf(index);
+  if (folder == nullptr) {
+    return {};
+  }
+  return std::span(children).subspan(folder->firstChild, folder->childCount);
+}
 
 luciole::Location luciole::DiskUsageTree::locationOf(std::uint32_t index) const {
   if (nodes.empty() || index >= nodes.size()) {
@@ -23,7 +79,7 @@ luciole::Location luciole::DiskUsageTree::locationOf(std::uint32_t index) const 
   const auto chain = pathIndices(index);
   Location current = root;
   for (std::size_t i = 1; i < chain.size(); ++i) {
-    current = current.child(nodes[chain[i]].name);
+    current = current.child(std::string(nodes[chain[i]].name()));
   }
   return current;
 }
@@ -90,19 +146,13 @@ std::optional<std::uint32_t> luciole::DiskUsageTree::findLocation(const Location
     if (part.empty()) {
       continue;
     }
-    const auto& node = nodes[current];
-    bool found = false;
-    for (std::uint32_t i = 0; i < node.childCount; ++i) {
-      const auto childIdx = children[node.firstChild + i];
-      if (nodes[childIdx].name == part) {
-        current = childIdx;
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
+    const auto siblings = childrenOf(current);
+    const auto found =
+        std::ranges::find_if(siblings, [this, part](std::uint32_t child) { return nodes[child].name() == part; });
+    if (found == siblings.end()) {
       return std::nullopt;
     }
+    current = *found;
   }
   return current;
 }
@@ -113,6 +163,7 @@ struct luciole::DiskUsageService::State : std::enable_shared_from_this<State> {
   std::shared_ptr<Progress> progress;
   std::function<void()> changed;
   NetworkFilesystemCheck check;
+  std::size_t itemLimit = std::numeric_limits<std::size_t>::max();
   GSource* timer = nullptr;
   std::uint64_t serial = 0;
   bool alive = true;
@@ -148,6 +199,7 @@ struct luciole::DiskUsageService::State : std::enable_shared_from_this<State> {
         || next.folders != snapshot.folders
         || next.unavailable != snapshot.unavailable
         || next.skippedMounts != snapshot.skippedMounts
+        || next.changed != snapshot.changed
         || next.tree != snapshot.tree
         || next.error != snapshot.error) {
       snapshot = std::move(next);
@@ -198,7 +250,8 @@ bool luciole::DiskUsageService::start(const Location& root) {
 
   runJob<DiskUsageSnapshot>(
       state->cancel,
-      [root, token = state->cancel, progress = state->progress, check = state->check] mutable {
+      [root, token = state->cancel, progress = state->progress, check = state->check,
+       items = state->itemLimit] mutable {
         const auto native = root.nativePath();
         if (check && native && check(*native)) {
           DiskUsageSnapshot unsupported;
@@ -211,10 +264,14 @@ bool luciole::DiskUsageService::start(const Location& root) {
           }
           return unsupported;
         }
-        return walkDiskUsage(root, token, [progress](const DiskUsageSnapshot& value) {
-          const std::scoped_lock lock(progress->mutex);
-          progress->value = value;
-        });
+        return walkDiskUsage(
+            root, token,
+            [progress](const DiskUsageSnapshot& value) {
+              const std::scoped_lock lock(progress->mutex);
+              progress->value = value;
+            },
+            {.items = items}
+        );
       },
       [state, serial = state->serial](auto reply) {
         if (!state->alive || state->serial != serial) {
@@ -234,6 +291,8 @@ bool luciole::DiskUsageService::start(const Location& root) {
             state->snapshot.error = reply.error().message.substr(0, 256);
           }
         }
+        // Scan threads leave freed memory in their own pools; return it rather than keep it until the next scan.
+        scheduleHeapTrim();
         state->notify();
       }
   );
@@ -254,7 +313,9 @@ void luciole::DiskUsageService::clear() {
   m_state->running = false;
   m_state->stopTimer();
   m_state->progress.reset();
-  m_state->snapshot = {};
+  if (std::exchange(m_state->snapshot, {}).tree) {
+    scheduleHeapTrim();
+  }
 }
 
 bool luciole::DiskUsageService::busy() const { return m_state->running; }
@@ -268,3 +329,5 @@ void luciole::DiskUsageService::setChangedCallback(std::function<void()> changed
 void luciole::DiskUsageService::setNetworkFilesystemCheck(NetworkFilesystemCheck check) {
   m_state->check = std::move(check);
 }
+
+void luciole::DiskUsageService::setItemLimit(std::size_t items) { m_state->itemLimit = items; }

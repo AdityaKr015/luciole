@@ -471,6 +471,16 @@ void SettingsDialog::addViewsPage() {
     show();
     limit->setEnabled(m_current.calculateFolderSizes);
   };
+  addChoice(
+      P::DiskUsageLimit, i18n::tr("ui.settings-dialog.disk-usage-limit"),
+      {{i18n::tr("ui.settings-dialog.10-thousand-items"), 10000},
+       {i18n::tr("ui.settings-dialog.100-thousand-items"), 100000},
+       {i18n::tr("ui.settings-dialog.1-million-items"), 1000000},
+       {i18n::tr("ui.settings-dialog.2-million-items"), 2000000},
+       {i18n::tr("ui.settings-dialog.10-million-items"), 10000000},
+       {i18n::tr("ui.settings-dialog.no-limit"), 0}},
+      i18n::tr("ui.settings-dialog.items-disk-usage-scans-larger-folders")
+  );
   card(i18n::tr("ui.settings-dialog.sorting"));
   addChoice<luciole::Grouping>(
       P::GroupBy, i18n::tr("browser.action-registry.group-by"),

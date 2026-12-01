@@ -266,7 +266,7 @@ void luciole::DiskUsageChart::layoutContent(Renderer& renderer) {
     if (hubBox >= 32.0F) {
       const auto& rootNode = m_tree->nodes[m_rootIndex];
       m_hubSize->setText(formatBytes(rootNode.bytes));
-      m_hubName->setText(rootNode.name);
+      m_hubName->setText(rootNode.name());
       m_hubSize->setMaxWidth(hubBox);
       m_hubName->setMaxWidth(hubBox);
       m_hubOverlay->arrange(
@@ -331,7 +331,7 @@ void luciole::DiskUsageChart::rebuildTreemapNodes() {
     if (labelled(r)) {
       const std::string title = r.aggregated
           ? i18n::trp("ui.disk-usage-view.other-items", static_cast<std::int64_t>(r.aggregatedCount))
-          : m_tree->nodes[r.nodeIndex].name;
+          : std::string(m_tree->nodes[r.nodeIndex].name());
       tile->addChild(
           ui::label(
               {.out = &labels.name,
@@ -558,7 +558,7 @@ void luciole::DiskUsageChart::handleClick(
     }
     return;
   }
-  if (m_tree->nodes[*clicked].directory) {
+  if (m_tree->nodes[*clicked].directory()) {
     if (m_callbacks.onDrillDown) {
       m_callbacks.onDrillDown(*clicked);
     }

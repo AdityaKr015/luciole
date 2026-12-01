@@ -13,64 +13,26 @@ namespace {
     //   1: dirA (600, dir) -> 4: a1 (400), 5: a2 (200)
     //   2: dirB (300, dir) -> 6: b1 (300)
     //   3: fileC (100, file)
-    tree.nodes = {
-        {.name = "fixture",
-         .bytes = 1000,
-         .files = 4,
-         .folders = 2,
-         .parent = luciole::kDiskUsageNoParent,
-         .firstChild = 0,
-         .childCount = 3,
-         .directory = true},
-        {.name = "dirA",
-         .bytes = 600,
-         .files = 2,
-         .folders = 0,
-         .parent = 0,
-         .firstChild = 3,
-         .childCount = 2,
-         .directory = true},
-        {.name = "dirB",
-         .bytes = 300,
-         .files = 1,
-         .folders = 0,
-         .parent = 0,
-         .firstChild = 5,
-         .childCount = 1,
-         .directory = true},
-        {.name = "fileC",
-         .bytes = 100,
-         .files = 1,
-         .folders = 0,
-         .parent = 0,
-         .firstChild = 6,
-         .childCount = 0,
-         .directory = false},
-        {.name = "a1",
-         .bytes = 400,
-         .files = 1,
-         .folders = 0,
-         .parent = 1,
-         .firstChild = 6,
-         .childCount = 0,
-         .directory = false},
-        {.name = "a2",
-         .bytes = 200,
-         .files = 1,
-         .folders = 0,
-         .parent = 1,
-         .firstChild = 6,
-         .childCount = 0,
-         .directory = false},
-        {.name = "b1",
-         .bytes = 300,
-         .files = 1,
-         .folders = 0,
-         .parent = 2,
-         .firstChild = 6,
-         .childCount = 0,
-         .directory = false},
+    luciole::DiskUsageNames names;
+    const auto node = [&names](const char* name, std::uint64_t bytes, std::uint32_t parent, std::uint32_t folder) {
+      return luciole::DiskUsageNode{.text = names.keep(name), .bytes = bytes, .parent = parent, .folder = folder};
     };
+    constexpr auto kFile = luciole::kDiskUsageNoFolder;
+    tree.nodes = {
+        node("fixture", 1000, luciole::kDiskUsageNoParent, 0),
+        node("dirA", 600, 0, 1),
+        node("dirB", 300, 0, 2),
+        node("fileC", 100, 0, kFile),
+        node("a1", 400, 1, kFile),
+        node("a2", 200, 1, kFile),
+        node("b1", 300, 2, kFile),
+    };
+    tree.folders = {
+        {.files = 4, .folders = 2, .firstChild = 0, .childCount = 3, .unreadable = false},
+        {.files = 2, .folders = 0, .firstChild = 3, .childCount = 2, .unreadable = false},
+        {.files = 1, .folders = 0, .firstChild = 5, .childCount = 1, .unreadable = false},
+    };
+    names.moveInto(tree.names);
     tree.children = {1, 2, 3, 4, 5, 6};
     return tree;
   }

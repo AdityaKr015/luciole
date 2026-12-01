@@ -14,3 +14,8 @@ executable('luciole-folder-totals-bench',
   include_directories: src_inc,
   dependencies: [fs_dep, gio],
 )
+executable('luciole-disk-usage-bench',
+  'disk_usage_bench.cpp',
+  include_directories: src_inc,
+  dependencies: [fs_dep, gio],
+)

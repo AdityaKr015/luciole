@@ -45,7 +45,10 @@ void DiskUsageController::open(const luciole::Location& location) {
   m_page.surface().requestUpdate();
 }
 
-void DiskUsageController::startScan(const luciole::Location& location) { (void)m_service.start(location); }
+void DiskUsageController::startScan(const luciole::Location& location) {
+  m_service.setItemLimit(luciole::diskUsageItemLimit(m_page.settings().diskUsageLimit));
+  (void)m_service.start(location);
+}
 
 void DiskUsageController::rescan() {
   if (!m_root) {
