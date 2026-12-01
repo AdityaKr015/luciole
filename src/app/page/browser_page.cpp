@@ -902,7 +902,9 @@ void BrowserPage::pointer(const PointerEvent& event) {
       }
       return;
     }
-    if (m_connection.lastKeyboardSurface() != m_surface->wlSurface()
+    // A grabbing menu ends when its window is activated mid-click, so only dialogs ask for focus.
+    if (m_popupDismiss != PopupDismiss::OutsideClick
+        && m_connection.lastKeyboardSurface() != m_surface->wlSurface()
         && !popupOwns(m_connection.lastKeyboardSurface())) {
       const std::weak_ptr<int> lifetime = m_lifetime;
       m_connection.extension<luciole::DesktopIntegration>().requestActivation(
