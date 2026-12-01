@@ -54,6 +54,106 @@ namespace {
     TEST_CHECK(model.selectedIds() == expected);
   }
 
+  void testFileGroups() {
+    auto textA = entry(1, "a.txt"), textZ = entry(2, "z.txt");
+    auto imageA = entry(3, "a.png"), imageZ = entry(4, "z.png");
+    textA.contentType = textZ.contentType = "text/plain";
+    imageA.contentType = imageZ.contentType = "image/png";
+    textA.size = imageA.size = 10;
+    textZ.size = imageZ.size = 1;
+    DirectoryModel model;
+    model.applySnapshot(snapshot({textZ, imageA, entry(5, "folder", luciole::FileType::Directory), imageZ, textA}));
+    TEST_CHECK(model.groupStarts().empty() && model.grouping() == luciole::Grouping::None);
+    model.select(2);
+    model.setScrollAnchor(2);
+    model.setSort({.field = SortField::Size, .descending = true, .grouping = luciole::Grouping::Type});
+    TEST_CHECK(model.rows().front() == 5 && model.groupStarts() == std::vector<std::size_t>({0, 1, 3}));
+    TEST_CHECK(*model.rowOf(1) + 1 == *model.rowOf(2) && *model.rowOf(3) + 1 == *model.rowOf(4));
+    const auto starts = model.groupStarts();
+    const std::vector<std::string> labels{
+        std::string(model.groupLabel(0)), std::string(model.groupLabel(1)), std::string(model.groupLabel(2))
+    };
+    model.setSort({.field = SortField::Name, .descending = true, .grouping = luciole::Grouping::Type});
+    TEST_CHECK(model.groupStarts() == starts);
+    for (std::size_t group = 0; group < labels.size(); ++group) {
+      TEST_CHECK(model.groupLabel(group) == labels[group]);
+    }
+    TEST_CHECK(*model.rowOf(2) + 1 == *model.rowOf(1) && *model.rowOf(4) + 1 == *model.rowOf(3));
+    selected(model, {2});
+    TEST_CHECK(model.selection().focused == 2 && model.scrollAnchor() == 2);
+    model.setFilter({.text = ".txt"});
+    rows(model, {2, 1});
+    TEST_CHECK(model.groupStarts() == std::vector<std::size_t>{0});
+    model.setFilter({.text = "absent"});
+    TEST_CHECK(model.rows().empty() && model.groupStarts().empty());
+    model.setFilter({});
+    model.setGroupingEnabled(false);
+    TEST_CHECK(model.groupStarts().empty() && model.grouping() == luciole::Grouping::None);
+    TEST_CHECK(model.sort().grouping == luciole::Grouping::Type);
+    model.setGroupingEnabled(true);
+    TEST_CHECK(model.groupStarts() == starts);
+
+    // Expanded children stay with their root rather than creating duplicate or interleaved headings.
+    model.applySnapshot(snapshot({textA, imageA, textZ, entry(5, "folder", luciole::FileType::Directory)}), {{3, 5}});
+    TEST_CHECK(model.rows().front() == 5 && model.rows()[1] == 3);
+    TEST_CHECK(model.groupStarts() == std::vector<std::size_t>({0, 2}));
+    model.setFilter({.text = "png"});
+    rows(model, {5, 3});
+    TEST_CHECK(model.groupStarts() == std::vector<std::size_t>{0});
+    model.setFilter({});
+    model.applySnapshot(snapshot({textA, imageA}), {}, true);
+    rows(model, {1, 3});
+    TEST_CHECK(model.groupStarts().empty());
+
+    const auto now = static_cast<std::uint64_t>(g_get_real_time() / G_USEC_PER_SEC);
+    textA.modifiedSeconds = now;
+    textZ.modifiedSeconds = 0;
+    imageA.modifiedSeconds = now + 7 * 86400;
+    imageZ.modifiedSeconds.reset();
+    model.applySnapshot(snapshot({imageZ, textZ, imageA, textA}));
+    model.setSort({.field = SortField::Name, .descending = true, .grouping = luciole::Grouping::Modified});
+    rows(model, {3, 1, 2, 4});
+    TEST_CHECK(model.groupStarts() == std::vector<std::size_t>({0, 1, 2, 3}));
+    model.refreshGroupingDate();
+    rows(model, {3, 1, 2, 4});
+    model.setSort({});
+    TEST_CHECK(model.groupStarts().empty());
+  }
+
+  void testPendingFileGroups() {
+    luciole::BrowseCatalogue catalogue;
+    catalogue.folder = std::make_shared<const Location>(Location::fromPath("/tmp/luciole-model-fixture"));
+    catalogue.names = "a.txt";
+    catalogue.items.push_back({.id = 1, .offset = 0, .length = 5, .type = luciole::FileType::Regular});
+    auto data = snapshot({});
+    data.entries = luciole::DirectoryEntries(std::move(catalogue));
+    const auto pending = data.entries;
+    DirectoryModel model;
+    int requested = 0;
+    model.setMetadataRequestedCallback([&](std::size_t, EntryId, std::uint8_t) { ++requested; });
+    model.setSort({.grouping = luciole::Grouping::Type});
+    model.applySnapshot(data);
+    const std::string pendingLabel(model.groupLabel(0));
+    TEST_CHECK(requested == 0 && model.groupStarts() == std::vector<std::size_t>{0});
+    model.select(1);
+    auto known = entry(1, "a.txt");
+    known.contentType = "text/plain";
+    known.modifiedSeconds = 0;
+    data.generation = 2;
+    data.entries = pending.withFacts({{0, known}});
+    model.applySnapshot(data);
+    TEST_CHECK(model.groupLabel(0) == model.typeLabel(1) && model.groupLabel(0) != pendingLabel);
+    selected(model, {1});
+    TEST_CHECK(requested == 0 && pending[0].metadataPending);
+    model.setSort({.grouping = luciole::Grouping::Modified});
+    const std::string knownDate(model.groupLabel(0));
+    data.generation = 3;
+    data.entries = pending;
+    model.applySnapshot(data);
+    TEST_CHECK(model.groupLabel(0) != knownDate && requested == 0);
+    selected(model, {1});
+  }
+
   void testBackupVisibility() {
     auto hidden = entry(3, ".hidden"), hiddenBackup = entry(4, ".hidden~");
     hidden.hidden = hiddenBackup.hidden = true;
@@ -1136,6 +1236,8 @@ int main() {
     g_setenv("LC_ALL", "C", true);
     g_setenv("LANGUAGE", "C", true);
     std::setlocale(LC_ALL, "C");
+    testFileGroups();
+    testPendingFileGroups();
     testPublishedEntryOwnership();
     testCatalogueProjectionAndPendingFacts();
     testCatalogueDirectoryLinks();

@@ -145,6 +145,7 @@ BrowserPage::BrowserPage(
   m_thumbnailError = m_thumbnails.error();
   m_browser.setCaptureViewport([this] {
     luciole::BrowseViewport viewport{.mode = m_viewMode, .iconSize = static_cast<int>(gridIconSize())};
+    viewport.grouped = !browser().model().groupStarts().empty();
     if (m_list) {
       viewport.vertical = m_list->scrollView().scrollOffset();
       viewport.horizontal = m_detailsHeader.offset();
@@ -797,7 +798,8 @@ void BrowserPage::hide() {
         m_list->firstVisibleOffset(),
         m_list->firstVisibleIndex() && *m_list->firstVisibleIndex() < browser().model().rows().size()
             ? std::optional(browser().model().rows()[*m_list->firstVisibleIndex()])
-            : std::nullopt
+            : std::nullopt,
+        !browser().model().groupStarts().empty()
     };
     // Releasing the cells lets the shared ThumbnailService evict this page's thumbnails when its budget needs room.
     m_list->setAdapter(nullptr);
@@ -1732,6 +1734,9 @@ void BrowserPage::runAction(
       {Action::Descending, sort},
       {Action::FoldersFirst, sort},
       {Action::HiddenLast, sort},
+      {Action::GroupNone, sort},
+      {Action::GroupType, sort},
+      {Action::GroupModified, sort},
       {Action::ResetFolderView,
        [](BrowserPage& page, const Call& call) { page.m_folderView.reset(*call.request.folder); }},
       {Action::Open, [](BrowserPage& page, const Call& call) { page.openTargets(call.targets); }},
@@ -1799,6 +1804,7 @@ void BrowserPage::runAction(
       {Action::About, [](BrowserPage& page, const Call&) { page.m_aboutController.open(); }},
       {Action::MenuBack, [](BrowserPage& page, const Call&) { page.m_menuController.openMenu(); }},
       {Action::SortMenu, [](BrowserPage& page, const Call&) { page.m_menuController.openSortMenu(); }},
+      {Action::GroupMenu, [](BrowserPage& page, const Call&) { page.m_menuController.openGroupMenu(); }},
       {Action::SelectionMenu, [](BrowserPage& page, const Call&) { page.m_menuController.openSelectionMenu(); }},
       {Action::CopyPath, pathClipboard},
       {Action::CopyUri, pathClipboard},
@@ -1896,6 +1902,10 @@ void BrowserPage::sortAction(Action action) {
     options.directoriesFirst = !options.directoriesFirst;
   } else if (action == Action::HiddenLast) {
     options.hiddenLast = !options.hiddenLast;
+  } else if (action == Action::GroupNone || action == Action::GroupType || action == Action::GroupModified) {
+    options.grouping = action == Action::GroupType ? luciole::Grouping::Type
+        : action == Action::GroupModified          ? luciole::Grouping::Modified
+                                                   : luciole::Grouping::None;
   } else if (options.field != field) {
     options.field = field;
     options.descending = false;
@@ -2389,6 +2399,7 @@ void BrowserPage::captureViewAnchor() {
   const auto& rows = browser().model().rows();
   if (first && *first < rows.size()) {
     m_viewAnchor = rows[*first];
+    m_viewAnchorHeaderOffset = std::min(0.0F, m_list->firstVisibleOffset());
   }
 }
 
@@ -2685,6 +2696,12 @@ void BrowserPage::syncBrowser() {
   }
   m_renameController.syncInlineTarget();
   if (auto restored = browser().takeRestoredViewport()) {
+    if (!restored->grouped && restored->first && restored->withinRow <= 0) {
+      const auto row = model.rowOf(*restored->first);
+      if (row && std::ranges::contains(model.groupStarts(), *row)) {
+        restored->withinRow = -m_listAdapter.sectionHeaderHeight();
+      }
+    }
     m_pendingHistoryViewport = restored;
     m_viewAnchor.reset();
   }
@@ -2969,7 +2986,14 @@ void BrowserPage::layoutFrame(Renderer& renderer) {
     const auto& rows = browser().model().rows();
     const auto found = std::ranges::find(rows, *m_viewAnchor);
     if (found != rows.end()) {
-      m_list->scrollToIndex(static_cast<std::size_t>(std::distance(rows.begin(), found)), true);
+      const auto index = static_cast<std::size_t>(std::distance(rows.begin(), found));
+      auto offset = m_viewAnchorHeaderOffset;
+      if (offset == 0
+          && m_viewMode != luciole::ViewMode::Miller
+          && std::ranges::contains(browser().model().groupStarts(), index)) {
+        offset = -m_listAdapter.sectionHeaderHeight();
+      }
+      m_list->scrollToIndex(index, true, offset);
     }
     m_viewAnchor.reset();
   }

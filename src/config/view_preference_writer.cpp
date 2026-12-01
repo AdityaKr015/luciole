@@ -235,6 +235,7 @@ void luciole::ViewPreferenceWriter::saveSort(SortOptions options) {
       {BrowserPreference::SortDescending, options.descending},
       {BrowserPreference::DirectoriesFirst, options.directoriesFirst},
       {BrowserPreference::HiddenLast, options.hiddenLast},
+      {BrowserPreference::GroupBy, options.grouping},
   });
 }
 bool luciole::ViewPreferenceWriter::busy() const {

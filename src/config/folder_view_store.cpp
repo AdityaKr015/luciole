@@ -36,7 +36,8 @@ namespace {
         return std::nullopt;
       }
       unknownKeys(
-          *table, key + ".", {"uri", "sort_by", "sort_descending", "directories_first", "hidden_last", "view_mode"},
+          *table, key + ".",
+          {"uri", "sort_by", "sort_descending", "directories_first", "hidden_last", "group_by", "view_mode"},
           "unknown folder view field"
       );
       const auto before = issues.size();
@@ -57,13 +58,28 @@ namespace {
         const auto descending = flag(*table, "sort_descending", key + ".sort_descending", defaults.descending);
         const auto first = flag(*table, "directories_first", key + ".directories_first", defaults.directoriesFirst);
         const auto hidden = flag(*table, "hidden_last", key + ".hidden_last", defaults.hiddenLast);
-        if (sortField && descending && first && hidden) {
+        auto grouping = std::optional(luciole::Grouping::None);
+        if (const auto* group = table->get("group_by")) {
+          const auto* value = group->as_string();
+          grouping = value ? luciole::groupingFromName(value->get()) : std::nullopt;
+          if (!grouping) {
+            issue(*group, key + ".group_by", "expected 'none', 'type' or 'modified'");
+          }
+        }
+        if (sortField && descending && first && hidden && grouping) {
           result.view.sort = luciole::SortOptions{
-              .field = *sortField, .descending = *descending, .directoriesFirst = *first, .hiddenLast = *hidden
+              .field = *sortField,
+              .descending = *descending,
+              .directoriesFirst = *first,
+              .hiddenLast = *hidden,
+              .grouping = *grouping
           };
         }
       } else if (
-          table->contains("sort_descending") || table->contains("directories_first") || table->contains("hidden_last")
+          table->contains("sort_descending")
+          || table->contains("directories_first")
+          || table->contains("hidden_last")
+          || table->contains("group_by")
       ) {
         issue(*table, key + ".sort_by", "sort options need sort_by");
       }
@@ -92,6 +108,7 @@ namespace {
         row.insert("sort_descending", view.sort->descending);
         row.insert("directories_first", view.sort->directoriesFirst);
         row.insert("hidden_last", view.sort->hiddenLast);
+        row.insert("group_by", luciole::groupingName(view.sort->grouping));
       }
       if (view.mode) {
         row.insert("view_mode", luciole::viewModeName(*view.mode));

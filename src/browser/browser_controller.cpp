@@ -63,6 +63,18 @@ luciole::BrowserController::BrowserController(
   m_sortingBySize = sort.field == SortField::Size;
   m_model.setFilter({.showHidden = showHidden, .text = {}, .showBackups = showBackups});
   m_model.setChangedCallback([this] {
+    if (m_model.grouping() == Grouping::Modified && m_groupDateTimer == 0) {
+      m_groupDateTimer = g_timeout_add_seconds(
+          30,
+          [](gpointer data) -> gboolean {
+            static_cast<BrowserController*>(data)->m_model.refreshGroupingDate();
+            return G_SOURCE_CONTINUE;
+          },
+          this
+      );
+    } else if (m_model.grouping() != Grouping::Modified && m_groupDateTimer != 0) {
+      g_source_remove(std::exchange(m_groupDateTimer, 0));
+    }
     if (!m_publishing) {
       m_restoring = false;
       m_restoredViewport.reset();
@@ -110,6 +122,9 @@ luciole::BrowserController::BrowserController(
 }
 
 luciole::BrowserController::~BrowserController() {
+  if (m_groupDateTimer != 0) {
+    g_source_remove(m_groupDateTimer);
+  }
   m_lifetime.reset();
   m_mount.reset();
   m_duplicateToken.cancel();
@@ -601,7 +616,11 @@ void luciole::BrowserController::updateMetadataPolicy() {
                       return request.ids.size() > 512;
                     });
   m_session.setCatalogueEnabled(
-      !m_tree && m_model.sort().field == SortField::Name && m_model.selection().selected.size() <= 512 && !bulk
+      !m_tree
+      && m_model.sort().field == SortField::Name
+      && m_model.grouping() == Grouping::None
+      && m_model.selection().selected.size() <= 512
+      && !bulk
   );
   if (lifetime.expired()) {
     return;

@@ -45,7 +45,7 @@ To understand the values and philosophy guiding the project, read our [ethos](ht
 
 ## Features
 
-- **Browsing:** grid, list and optional Miller columns, with tabs, separate windows, split view, adjustable zoom and sortable detail columns
+- **Browsing:** grid, list and optional Miller columns, with tabs, separate windows, split view, adjustable zoom, sortable detail columns and Type/Date Modified grouping in Grid and List
 - **Navigation and search:** clickable breadcrumbs, path completion, recursive filename search and instant filtering of the current folder
 - **Thumbnails and previews:** images, video, text and PDF pages, plus file and media metadata
 - **File operations:** copy, move, links, batch rename, folder merging, conflict choices, Trash and restoration, with [Undo and Redo](docs/user/undo-redo.md)

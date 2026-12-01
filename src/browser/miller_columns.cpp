@@ -19,6 +19,7 @@ luciole::MillerColumns::makeColumn(BrowserController& source, const Location& lo
       location, std::nullopt, defaultWidth
   });
   column->browser->setFolderViews(source.folderViews());
+  column->browser->model().setGroupingEnabled(false);
   column->browser->setSearchRecursive(source.searchRecursive());
   column->browser->setFolderSizeLimit(source.folderSizeLimit());
   column->browser->setFolderSizeEnabled(source.folderSizeEnabled());

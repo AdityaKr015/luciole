@@ -22,6 +22,7 @@ namespace luciole {
     float horizontal = 0;
     float withinRow = 0;
     std::optional<EntryId> first = std::nullopt;
+    bool grouped = false;
   };
 
   class BrowserController {
@@ -140,6 +141,7 @@ namespace luciole {
   private:
     struct ActivationState;
     std::shared_ptr<ActivationState> m_activation;
+    guint m_groupDateTimer = 0;
     void advanceContext();
     void sessionChanged();
     void mountLocation(const Location& location, bool mountable = false);

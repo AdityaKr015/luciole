@@ -218,6 +218,7 @@ namespace luciole {
     Permissions,
     Location
   };
+  enum class Grouping : std::uint8_t { None, Type, Modified };
   inline constexpr std::array<SortField, kDetailsColumnCount> kColumnSortFields{
       SortField::Type,  SortField::Size,  SortField::Modified,    SortField::Accessed, SortField::Created,
       SortField::Owner, SortField::Group, SortField::Permissions, SortField::Location
@@ -246,6 +247,7 @@ namespace luciole {
     bool descending = false;
     bool directoriesFirst = true;
     bool hiddenLast = false;
+    Grouping grouping = Grouping::None;
     bool operator==(const SortOptions&) const = default;
   };
 

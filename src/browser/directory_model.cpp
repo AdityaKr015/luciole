@@ -1,6 +1,7 @@
 #include "browser/directory_model.h"
 
 #include "browser/entry_details.h"
+#include "browser/file_groups.h"
 #include "browser/location_presentation.h"
 #include "browser/selection_tools.h"
 #include "fs/file_visibility.h"
@@ -52,6 +53,7 @@ bool luciole::DirectoryModel::applySnapshot(
       && snapshot.entries.sameDirectoryLinks(m_snapshot.entries)
       && parents == m_treeParents
       && preserveRootOrder == m_preserveRootOrder
+      && (!m_groupingEnabled || m_sort.grouping == Grouping::None)
       && (m_sort.field == SortField::Name || m_sort.field == SortField::Location)) {
     m_snapshot = std::move(snapshot);
     reconcileSelection();
@@ -308,6 +310,25 @@ bool luciole::DirectoryModel::less(
   const auto right = rightItem.id;
   const auto& leftPresentation = *leftItem.presentation;
   const auto& rightPresentation = *rightItem.presentation;
+  if (!m_groupBySource.empty()) {
+    const auto& first = m_groups[m_groupBySource[leftItem.source]];
+    const auto& second = m_groups[m_groupBySource[rightItem.source]];
+    if (first.unknown != second.unknown) {
+      return !first.unknown;
+    }
+    if (m_sort.grouping == Grouping::Type && m_sort.directoriesFirst && first.folder != second.folder) {
+      return first.folder;
+    }
+    if (first.rank != second.rank) {
+      return first.rank < second.rank;
+    }
+    if (first.key != second.key) {
+      return first.key < second.key;
+    }
+    if (first.label != second.label) {
+      return first.label < second.label;
+    }
+  }
   if (m_sort.hiddenLast && leftItem.hidden != rightItem.hidden) {
     return !leftItem.hidden;
   }
@@ -436,6 +457,7 @@ void luciole::DirectoryModel::rebuildProjection(bool resort) {
   m_rowBySource.assign(m_snapshot.entries.size(), kNoRow);
   if (resort) {
     prepareSortKeys();
+    prepareGroups();
     // Sorting reads presentations through direct pointers and numbers looked up once per entry, rather than hashing
     // IDs per comparison.
     const bool numeric = m_sort.field != SortField::Name && !needsTextSortKey(m_sort.field);
@@ -525,7 +547,96 @@ void luciole::DirectoryModel::rebuildProjection(bool resort) {
       m_rowBySource[*sourceOf(m_rows[row])] = static_cast<std::uint32_t>(row);
     }
   }
+  projectGroups();
   reconcileSelection();
+}
+
+void luciole::DirectoryModel::setGroupingEnabled(bool enabled) {
+  if (m_groupingEnabled == enabled) {
+    return;
+  }
+  m_groupingEnabled = enabled;
+  rebuildProjection();
+  notify();
+}
+
+void luciole::DirectoryModel::refreshGroupingDate() {
+  if (!m_groupingEnabled || m_sort.grouping != Grouping::Modified) {
+    return;
+  }
+  const DateGroups dates(g_get_real_time() / G_USEC_PER_SEC);
+  if (dates.day() != m_groupingDay) {
+    rebuildProjection();
+    notify();
+  }
+}
+
+void luciole::DirectoryModel::prepareGroups() {
+  m_groupBySource.clear();
+  m_groups.clear();
+  if (!m_groupingEnabled || m_sort.grouping == Grouping::None || m_preserveRootOrder) {
+    return;
+  }
+  const DateGroups dates(g_get_real_time() / G_USEC_PER_SEC);
+  m_groupingDay = dates.day();
+  std::unordered_map<std::string, std::uint32_t> groups;
+  m_groupBySource.reserve(m_snapshot.entries.size());
+  for (std::size_t source = 0; source < m_snapshot.entries.size(); ++source) {
+    const auto brief = m_snapshot.entries.brief(source);
+    const auto* entry = m_snapshot.entries.known(source);
+    Group group;
+    if (m_sort.grouping == Grouping::Modified) {
+      const auto bucket = dates.group(entry ? entry->modifiedSeconds : std::nullopt);
+      group.label = i18n::tr(DateGroups::labelKey(bucket));
+      group.rank = static_cast<int>(bucket);
+      group.unknown = bucket == DateGroup::Unknown;
+    } else {
+      group.folder = brief.type == FileType::Directory || brief.linksToDirectory;
+      group.unknown = !entry && !group.folder;
+      group.label = group.folder ? fileTypeDescription(FileType::Directory, false, {})
+          : !entry               ? i18n::tr("browser.file-groups.pending")
+                                 : std::string(typeLabel(brief.id));
+      group.key = group.label;
+    }
+    const auto identity = m_sort.grouping == Grouping::Modified ? std::to_string(group.rank) : group.label;
+    const auto [found, inserted] = groups.try_emplace(identity, static_cast<std::uint32_t>(m_groups.size()));
+    if (inserted) {
+      group.key = textSortKey(group.key);
+      m_groups.push_back(std::move(group));
+    }
+    m_groupBySource.push_back(found->second);
+  }
+  // An expanded subtree stays inside its root's group, including filtered ancestors and loading/error rows.
+  for (std::size_t source = 0; source < m_snapshot.entries.size(); ++source) {
+    auto root = m_snapshot.entries.brief(source).id;
+    for (std::size_t depth = 0; depth < 32; ++depth) {
+      const auto parent = treeParent(root);
+      if (!parent) {
+        break;
+      }
+      root = *parent;
+    }
+    if (const auto parent = sourceOf(root)) {
+      m_groupBySource[source] = m_groupBySource[*parent];
+    }
+  }
+}
+
+void luciole::DirectoryModel::projectGroups() {
+  m_groupStarts.clear();
+  m_groupLabels.clear();
+  if (m_groupBySource.empty()) {
+    return;
+  }
+  std::optional<std::uint32_t> previous;
+  for (std::size_t row = 0; row < m_rows.size(); ++row) {
+    const auto group = m_groupBySource[*sourceOf(m_rows[row])];
+    if (previous != group) {
+      m_groupStarts.push_back(row);
+      m_groupLabels.push_back(m_groups[group].label);
+      previous = group;
+    }
+  }
 }
 
 std::optional<luciole::EntryId> luciole::DirectoryModel::treeParent(EntryId id) const {

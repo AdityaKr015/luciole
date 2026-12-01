@@ -666,6 +666,26 @@ namespace {
       return browser.model().snapshot().status == DirectoryStatus::Ready
           && browser.model().snapshot().entries.isCatalogue();
     });
+    for (const auto group : {luciole::Grouping::Type, luciole::Grouping::Modified}) {
+      const auto retained = find("item1101.txt");
+      browser.model().select(retained);
+      browser.model().setSort({.grouping = group});
+      pump.until([&] {
+        return browser.model().snapshot().status == DirectoryStatus::Ready
+            && !browser.model().snapshot().entries.isCatalogue();
+      });
+      TEST_CHECK(!browser.model().groupStarts().empty() && browser.model().selection().selected.contains(retained));
+      for (const auto& value : browser.model().snapshot().entries) {
+        TEST_CHECK(!value.metadataPending && value.modifiedSeconds);
+      }
+      browser.model().setSort({});
+      pump.until([&] {
+        return browser.model().snapshot().status == DirectoryStatus::Ready
+            && browser.model().snapshot().entries.isCatalogue();
+      });
+      TEST_CHECK(browser.model().selection().selected.contains(retained));
+      browser.model().clearSelection();
+    }
     bool cancelledReply = false;
     TEST_CHECK(browser.whenMetadataReady({find("item1111.txt")}, [&] { cancelledReply = true; }));
     browser.stop();
@@ -678,7 +698,12 @@ namespace {
     Pump pump;
     BrowserController browser({}, false);
     luciole::BrowseViewport viewport{
-        .mode = luciole::ViewMode::List, .iconSize = 96, .vertical = 123.5F, .horizontal = 42.0F, .withinRow = 9.5F
+        .mode = luciole::ViewMode::List,
+        .iconSize = 96,
+        .vertical = 123.5F,
+        .horizontal = 42.0F,
+        .withinRow = -16,
+        .grouped = true
     };
     browser.setViewDefaults(luciole::ViewMode::Grid, 48);
     browser.setCaptureViewport([&] { return viewport; });
@@ -706,7 +731,8 @@ namespace {
         && restored->mode == luciole::ViewMode::List
         && restored->iconSize == 96
         && restored->first == id(browser, "file")
-        && restored->withinRow == 9.5F
+        && restored->withinRow == -16
+        && restored->grouped
         && restored->horizontal == 42.0F
         && restored->vertical == 123.5F
     );

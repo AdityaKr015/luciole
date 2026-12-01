@@ -511,6 +511,7 @@ private:
   luciole::PathCompletion m_siblingCompletion;
   std::optional<luciole::ViewMode> m_appliedViewMode;
   std::optional<luciole::EntryId> m_viewAnchor;
+  float m_viewAnchorHeaderOffset = 0;
   bool m_sortScrollPending = false;
   std::uint64_t m_visitSerial = 0;
   std::optional<luciole::BrowseViewport> m_pendingHistoryViewport;

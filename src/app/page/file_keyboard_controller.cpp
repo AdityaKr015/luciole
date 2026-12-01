@@ -450,13 +450,14 @@ bool FileKeyboardController::listKey(const KeyboardEvent& event) {
     }
   }
   const bool hasFocus = model.selection().focused.has_value();
-  const auto columns = static_cast<std::int64_t>(std::max<std::size_t>(1, m_page.fileList()->layoutColumnCount()));
   switch (match->command) {
   case K::MoveDown:
-    index += hasFocus ? columns : 0;
+    index =
+        hasFocus ? static_cast<std::int64_t>(m_page.fileList()->verticalIndex(static_cast<std::size_t>(index), 1)) : 0;
     break;
   case K::MoveUp:
-    index += hasFocus ? -columns : 0;
+    index =
+        hasFocus ? static_cast<std::int64_t>(m_page.fileList()->verticalIndex(static_cast<std::size_t>(index), -1)) : 0;
     break;
   case K::MoveRight:
     index += hasFocus ? (Style::rtl() ? -1 : 1) : 0;
@@ -471,10 +472,10 @@ bool FileKeyboardController::listKey(const KeyboardEvent& event) {
     index = static_cast<std::int64_t>(model.rows().size()) - 1;
     break;
   case K::MovePageDown:
-    index += static_cast<std::int64_t>(m_page.fileList()->pageItemStride());
+    index = static_cast<std::int64_t>(m_page.fileList()->verticalIndex(static_cast<std::size_t>(index), 1, true));
     break;
   case K::MovePageUp:
-    index -= static_cast<std::int64_t>(m_page.fileList()->pageItemStride());
+    index = static_cast<std::int64_t>(m_page.fileList()->verticalIndex(static_cast<std::size_t>(index), -1, true));
     break;
   default:
     return false;

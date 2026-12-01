@@ -74,7 +74,7 @@ namespace {
     FolderViewStore store(fixture.state());
     store.load();
     TEST_CHECK(store.entries().empty() && store.issues().empty());
-    const SortOptions created{.field = SortField::Created, .descending = true};
+    const SortOptions created{.field = SortField::Created, .descending = true, .grouping = luciole::Grouping::Type};
     const std::vector<FolderViewEntry> entries{
         {.uri = "file:///home/user/Downloads", .view = {.sort = created, .mode = std::nullopt}},
         {.uri = "file:///home/user/Pictures", .view = {.sort = std::nullopt, .mode = ViewMode::Grid}},
@@ -84,11 +84,21 @@ namespace {
     TEST_CHECK(store.entries().size() == 2);
     const auto text = read(fixture.state());
     TEST_CHECK(text.contains("sort_by = \"created\"") && text.contains("view_mode = \"grid\""));
+    TEST_CHECK(text.contains("group_by = \"type\""));
     TEST_CHECK(!text.contains("Empty"));
     FolderViewStore reloaded(fixture.state());
     reloaded.load();
     TEST_CHECK(reloaded.issues().empty());
     TEST_CHECK(reloaded.entries() == std::vector<FolderViewEntry>(entries.begin(), entries.begin() + 2));
+
+    // Older folder state has no grouping key; invalid grouping never silently falls back.
+    std::ofstream(fixture.state(), std::ios::trunc)
+        << "schema_version = 1\n[[folders]]\nuri = 'file:///old'\nsort_by = 'name'\n"
+           "[[folders]]\nuri = 'file:///invalid'\nsort_by = 'name'\ngroup_by = 'size'\n"
+           "[[folders]]\nuri = 'file:///missing-sort'\ngroup_by = 'type'\n";
+    reloaded.load();
+    TEST_CHECK(reloaded.entries().size() == 1 && reloaded.issues().size() == 2);
+    TEST_CHECK(reloaded.entries().front().view.sort->grouping == luciole::Grouping::None);
   }
 
   void testStoreSkipsInvalidEntries() {
@@ -145,8 +155,8 @@ namespace {
     Pump pump;
     const auto downloads = Location::fromPath(fixture.path / "downloads");
     const auto documents = Location::fromPath(fixture.path / "documents");
-    const SortOptions created{.field = SortField::Created, .descending = true};
-    const SortOptions defaults{.field = SortField::Name};
+    const SortOptions created{.field = SortField::Created, .descending = true, .grouping = luciole::Grouping::Modified};
+    const SortOptions defaults{.field = SortField::Name, .grouping = luciole::Grouping::Type};
     {
       FolderViewService views(fixture.state(), true);
       int changes = 0;

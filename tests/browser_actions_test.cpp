@@ -1203,6 +1203,32 @@ namespace {
     TEST_CHECK(luciole::shortcutMatches(A::Undo, XKB_KEY_z, KeyMod::Ctrl));
     TEST_CHECK(luciole::shortcutMatches(A::Redo, XKB_KEY_Z, KeyMod::Ctrl | KeyMod::Shift));
   }
+  void testGroupingActions() {
+    luciole::DirectoryModel model;
+    model.applySnapshot(snapshot());
+    luciole::ActionContext context{.model = model, .query = {}, .pinned = {}};
+    const auto request = R::capture(context);
+    for (const auto mode : {luciole::ViewMode::List, luciole::ViewMode::Grid}) {
+      context.viewMode = mode;
+      TEST_CHECK(R::state(A::GroupMenu, context, request).enabled);
+      for (const auto& [action, grouping] : std::array{
+               std::pair{A::GroupNone, luciole::Grouping::None}, std::pair{A::GroupType, luciole::Grouping::Type},
+               std::pair{A::GroupModified, luciole::Grouping::Modified}
+           }) {
+        model.setSort({.grouping = grouping});
+        TEST_CHECK(R::state(action, context, request).enabled && R::state(action, context, request).checked);
+        TEST_CHECK(!luciole::chooserAction(action));
+      }
+    }
+    context.viewMode = luciole::ViewMode::Miller;
+    for (const auto action : {A::GroupMenu, A::GroupNone, A::GroupType, A::GroupModified}) {
+      TEST_CHECK(!R::state(action, context, request).enabled);
+    }
+    context.viewMode = luciole::ViewMode::List;
+    context.chooser = true;
+    TEST_CHECK(!R::state(A::GroupType, context, request).enabled);
+  }
+
   void testChooserGate() {
     luciole::DirectoryModel model;
     model.applySnapshot(snapshot());
@@ -1454,6 +1480,7 @@ int main() {
     testRenameHistoryActions();
     testBulkSelection();
     testChooserGate();
+    testGroupingActions();
     testTypeahead();
     testInlineRenameHelpers();
     testDiskUsageAction();
