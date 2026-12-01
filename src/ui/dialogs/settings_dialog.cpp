@@ -472,6 +472,13 @@ void SettingsDialog::addViewsPage() {
     limit->setEnabled(m_current.calculateFolderSizes);
   };
   card(i18n::tr("ui.settings-dialog.sorting"));
+  addChoice<luciole::Grouping>(
+      P::GroupBy, i18n::tr("browser.action-registry.group-by"),
+      {{i18n::tr("browser.action-registry.group-none"), luciole::Grouping::None},
+       {i18n::tr("common.type"), luciole::Grouping::Type},
+       {i18n::tr("browser.action-registry.group-modified"), luciole::Grouping::Modified}},
+      i18n::tr("ui.settings-dialog.grouping-description")
+  );
   addChoice(
       P::SortBy, i18n::tr("ui.settings-dialog.sort-by"), sortFields(),
       i18n::tr("ui.settings-dialog.list-headers-also-sort-by-their")

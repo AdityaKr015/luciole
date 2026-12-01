@@ -141,6 +141,10 @@ std::vector<ContextMenuControlEntry> MenuController::folderMenuEntries(const luc
   add(Action::SortMenu);
   entries.back().label = i18n::tr("app.menu-controller.sort");
   entries.back().hasSubmenu = true;
+  if (!m_page.choosing()) {
+    add(Action::GroupMenu);
+    entries.back().hasSubmenu = true;
+  }
   add(Action::Refresh);
   if (request.folder
       && !request.folder->isTrash()
@@ -442,10 +446,14 @@ void MenuController::openFileMenu(std::optional<luciole::EntryId> id, float x, f
       m_submenus.attach(row, entryId, [this, request, targets = id.has_value()] {
         showCopyLocationMenu(request, targets);
       });
-    } else if (entryId == luciole::ActionRegistry::menuId(Action::SortMenu)) {
-      m_submenus.attach(row, entryId, [this, request] {
+    } else if (
+        entryId == luciole::ActionRegistry::menuId(Action::SortMenu)
+        || entryId == luciole::ActionRegistry::menuId(Action::GroupMenu)
+    ) {
+      m_submenus.attach(row, entryId, [this, request, entryId] {
         m_submenus.show(
-            sortEntries(request),
+            entryId == luciole::ActionRegistry::menuId(Action::GroupMenu) ? groupEntries(request)
+                                                                          : sortEntries(request),
             [this, request](int id) {
               if (const auto action = luciole::ActionRegistry::fromMenuId(id)) {
                 m_page.dispatchAction(*action, request);
@@ -1132,11 +1140,30 @@ std::vector<ContextMenuControlEntry> MenuController::sortEntries(const luciole::
   addSeparator(entries);
   add(Action::FoldersFirst, false);
   add(Action::HiddenLast, false);
+  if (!m_page.choosing()) {
+    addSeparator(entries);
+    entries.push_back({.label = i18n::tr("browser.action-registry.group-by"), .header = true});
+    auto groups = groupEntries(request);
+    entries.insert(entries.end(), groups.begin(), groups.end());
+  }
   if (m_page.browser().folderView()) {
     addSeparator(entries);
     add(Action::ResetFolderView, false);
   }
   return entries;
+}
+
+std::vector<ContextMenuControlEntry> MenuController::groupEntries(const luciole::ActionRequest& request) const {
+  std::vector<ContextMenuControlEntry> entries;
+  for (const auto action : {Action::GroupNone, Action::GroupType, Action::GroupModified}) {
+    entries.push_back(actionEntry(action, request, true));
+  }
+  return entries;
+}
+
+void MenuController::openGroupMenu() {
+  const auto request = m_page.actionRequest(false);
+  showActionMenu(groupEntries(request), request, true, std::nullopt);
 }
 
 void MenuController::showActionMenu(
@@ -1225,7 +1252,8 @@ void MenuController::openMenu() {
       request
   ));
   for (const auto action :
-       {Action::SortMenu, Action::SelectionMenu, Action::ShowHidden, Action::ShowSidebar, Action::ShowPreview}) {
+       {Action::SortMenu, Action::GroupMenu, Action::SelectionMenu, Action::ShowHidden, Action::ShowSidebar,
+        Action::ShowPreview}) {
     entries.push_back(actionEntry(action, request));
   }
   entries.push_back({.label = "", .separator = true});

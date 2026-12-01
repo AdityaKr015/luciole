@@ -8,6 +8,10 @@
 
 Luciole owns decoration negotiation, clipboard/drop transport, cursor fallback, browser composition and selection contours. Common widgets use the actual shared Button, Stepper, Select, Toggle, ScrollView and virtual-grid controls. A file-manager preference binding belongs here, while a generic widget correction belongs upstream.
 
+The upstream `VirtualGridAdapter` optionally supplies section start indices, a header height and pooled header nodes. `VirtualGridLayout` maps real contiguous item indices to rows, columns and vertical offsets; each section begins a fresh row. Layout, hit testing, drag rectangles, item bounds, keyboard movement and scroll anchors share that geometry. Headers and unused cells in a section's last row are background, not file targets. Signed first-visible offsets preserve a partially visible heading during history/view restoration. The application viewport records whether its source had groups, so converting a flat Columns viewport to List/Grid can reveal the target's heading without changing exact restoration between grouped views. Minimal keyboard reveal includes a section's heading when it fits above the target row.
+
+Only visible sections plus overscan retain active header/decoration nodes. Each section binds its own selection contour, preventing a contour from crossing a heading. Luciole's header uses a literal one-line Label in the Tertiary role and the shared neutral horizontal separator, with a width budget for long type labels. Render does no grouping or structure work. Existing adapters use the flat layout through default no-op section hooks.
+
 The compositor's fractional-scale preference belongs to one Wayland surface. Output updates refresh the output scale seed without clearing that preference; subsequent preferred-scale events replace it. Destroying the Wayland surface clears the preference before the object can create another surface.
 
 ## UI phases

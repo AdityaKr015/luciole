@@ -678,6 +678,10 @@
       "folder-or-targets-changed-open-menu": "The folder or targets changed. Open the menu again.",
       "folders-first": "Folders First",
       "grid-view": "Grid View",
+      "group-by": "Group By",
+      "group-modified": "Date Modified",
+      "group-none": "None",
+      "grouping-requires-list-or-grid": "Grouping is available in List and Grid views.",
       "hidden-last": "Hidden Last",
       "home": "Home",
       "images-can-only-be-pasted-into": "Images can only be pasted into folders on this computer.",
@@ -822,6 +826,18 @@
     },
     "entry-details": {
       "reading": "Reading…"
+    },
+    "file-groups": {
+      "future": "Future",
+      "last-month": "Last Month",
+      "last-week": "Last Week",
+      "older": "Older",
+      "pending": "Loading Metadata",
+      "this-month": "Earlier This Month",
+      "this-week": "Earlier This Week",
+      "today": "Today",
+      "unknown-date": "Unknown Date",
+      "yesterday": "Yesterday"
     },
     "location-presentation": {
       "home": "Home",
@@ -2567,6 +2583,7 @@
       "grid-icon-size": "Grid Icon Size",
       "grid-view-wraps-names-over-two": "Grid view wraps names over two lines first",
       "group-tabs-in-middle-of-tab": "Group tabs in the middle of the tab bar",
+      "grouping-description": "Section headings in List and Grid. Sorting applies within each group; per-folder views can remember the choice.",
       "hidden-items-after-visible-ones": "Hidden items after visible ones",
       "hidden-last": "Hidden Last",
       "home": "Home",

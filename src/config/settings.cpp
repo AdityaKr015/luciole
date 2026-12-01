@@ -56,6 +56,9 @@ namespace {
        {luciole::SortField::Permissions, "permissions"},
        {luciole::SortField::Location, "location"}}
   );
+  constexpr auto kGroupings = std::to_array<Named<luciole::Grouping>>(
+      {{luciole::Grouping::None, "none"}, {luciole::Grouping::Type, "type"}, {luciole::Grouping::Modified, "modified"}}
+  );
   constexpr auto kViewModes = std::to_array<Named<luciole::ViewMode>>(
       {{luciole::ViewMode::List, "list"}, {luciole::ViewMode::Grid, "grid"}, {luciole::ViewMode::Miller, "miller"}}
   );
@@ -405,6 +408,7 @@ namespace {
       describe(P::SortDescending, "sort_descending", [](S& s) -> auto& { return s.sort.descending; }),
       describe(P::DirectoriesFirst, "directories_first", [](S& s) -> auto& { return s.sort.directoriesFirst; }),
       describe(P::HiddenLast, "hidden_last", [](S& s) -> auto& { return s.sort.hiddenLast; }),
+      describe(P::GroupBy, "group_by", [](S& s) -> auto& { return s.sort.grouping; }, {kGroupings}),
       describe(P::ViewMode, "view_mode", [](S& s) -> auto& { return s.viewMode; }, {kViewModes}),
       describe(P::RememberFolderViews, "remember_folder_views", [](S& s) -> auto& { return s.rememberFolderViews; }),
       describe(
@@ -796,6 +800,7 @@ template luciole::ActivationMode& luciole::preferenceValue(BrowserSettings&, Pre
 template luciole::TypingMode& luciole::preferenceValue(BrowserSettings&, PreferenceKey<TypingMode>);
 template luciole::DropAction& luciole::preferenceValue(BrowserSettings&, PreferenceKey<DropAction>);
 template luciole::SortField& luciole::preferenceValue(BrowserSettings&, PreferenceKey<SortField>);
+template luciole::Grouping& luciole::preferenceValue(BrowserSettings&, PreferenceKey<Grouping>);
 template luciole::ViewMode& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ViewMode>);
 template luciole::ViewDensity& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ViewDensity>);
 template luciole::FilenameTruncation& luciole::preferenceValue(BrowserSettings&, PreferenceKey<FilenameTruncation>);
@@ -812,6 +817,7 @@ template const luciole::ActivationMode& luciole::preferenceValue(const BrowserSe
 template const luciole::TypingMode& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<TypingMode>);
 template const luciole::DropAction& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<DropAction>);
 template const luciole::SortField& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<SortField>);
+template const luciole::Grouping& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<Grouping>);
 template const luciole::ViewMode& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ViewMode>);
 template const luciole::ViewDensity& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ViewDensity>);
 template const luciole::FilenameTruncation&
@@ -834,6 +840,14 @@ std::string_view luciole::sortFieldName(SortField field) {
 std::optional<luciole::SortField> luciole::sortFieldFromName(std::string_view name) {
   const auto* found = std::ranges::find(kSortFields, name, &Named<SortField>::name);
   return found != kSortFields.end() ? std::optional(found->value) : std::nullopt;
+}
+std::string_view luciole::groupingName(Grouping grouping) {
+  const auto* found = std::ranges::find(kGroupings, grouping, &Named<Grouping>::value);
+  return found != kGroupings.end() ? found->name : std::string_view{};
+}
+std::optional<luciole::Grouping> luciole::groupingFromName(std::string_view name) {
+  const auto* found = std::ranges::find(kGroupings, name, &Named<Grouping>::name);
+  return found != kGroupings.end() ? std::optional(found->value) : std::nullopt;
 }
 std::string_view luciole::viewModeName(ViewMode mode) {
   const auto* found = std::ranges::find(kViewModes, mode, &Named<ViewMode>::value);

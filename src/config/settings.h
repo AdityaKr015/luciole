@@ -141,6 +141,7 @@ namespace luciole {
     SortDescending,
     DirectoriesFirst,
     HiddenLast,
+    GroupBy,
     ViewMode,
     RememberFolderViews,
     GridIconSize,
@@ -261,6 +262,7 @@ namespace luciole {
     static constexpr PreferenceKey<bool> SortDescending{Id::SortDescending};
     static constexpr PreferenceKey<bool> DirectoriesFirst{Id::DirectoriesFirst};
     static constexpr PreferenceKey<bool> HiddenLast{Id::HiddenLast};
+    static constexpr PreferenceKey<luciole::Grouping> GroupBy{Id::GroupBy};
     static constexpr PreferenceKey<luciole::ViewMode> ViewMode{Id::ViewMode};
     static constexpr PreferenceKey<bool> RememberFolderViews{Id::RememberFolderViews};
     static constexpr PreferenceKey<int> GridIconSize{Id::GridIconSize};
@@ -345,15 +347,17 @@ namespace luciole {
   private:
     BrowserPreferenceId m_preference;
     std::variant<
-        std::monostate, bool, int, double, SortField, ViewMode, ViewDensity, FilenameTruncation, DetailsColumnOrder,
-        ToolbarOrder, ActivationMode, TypingMode, DropAction, ThumbnailPolicy, ChooserStartFolder, ColorScheme,
-        OperationsButton, std::string, KeybindConfig>
+        std::monostate, bool, int, double, SortField, Grouping, ViewMode, ViewDensity, FilenameTruncation,
+        DetailsColumnOrder, ToolbarOrder, ActivationMode, TypingMode, DropAction, ThumbnailPolicy, ChooserStartFolder,
+        ColorScheme, OperationsButton, std::string, KeybindConfig>
         m_value;
   };
 
   // The TOML spelling of sort fields and view modes, shared by settings.toml and the folder view state.
   std::string_view sortFieldName(SortField field);
   std::optional<SortField> sortFieldFromName(std::string_view name);
+  std::string_view groupingName(Grouping grouping);
+  std::optional<Grouping> groupingFromName(std::string_view name);
   std::string_view viewModeName(ViewMode mode);
   std::optional<ViewMode> viewModeFromName(std::string_view name);
 

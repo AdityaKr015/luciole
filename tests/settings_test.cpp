@@ -435,6 +435,35 @@ namespace {
     TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
   }
 
+  void testGrouping() {
+    using P = luciole::BrowserPreference;
+    using G = luciole::Grouping;
+    Fixture fixture;
+    luciole::ConfigService config(fixture.paths());
+    TEST_CHECK(config.reload() && config.settings().browser.sort.grouping == G::None);
+    for (const auto group : {G::Type, G::Modified, G::None}) {
+      fixture.write(
+          "config.toml", "[browser]\ngroup_by='" + std::string(luciole::groupingName(group)) + "'\nsort_by='size'\n"
+      );
+      TEST_CHECK(config.reload() && config.settings().browser.sort.grouping == group);
+      TEST_CHECK(config.settings().browser.sort.field == luciole::SortField::Size);
+    }
+    fixture.write("config.toml", "[browser]\ngroup_by='type'\n");
+    TEST_CHECK(config.reload());
+    for (const auto* invalid : {"true", "42", "'size'", "'date'", "'TYPE'"}) {
+      fixture.write("config.toml", std::string("[browser]\ngroup_by=") + invalid + "\n");
+      TEST_CHECK(!config.reload() && config.settings().browser.sort.grouping == G::Type);
+    }
+    fixture.write("config.toml", "[browser]\ngroup_by='type'\n");
+    TEST_CHECK(config.reload());
+    const std::array edit{luciole::OverrideEdit{P::GroupBy, G::Modified}};
+    TEST_CHECK(config.saveOverrides(edit) == luciole::AtomicWriteState::Durable);
+    TEST_CHECK(luciole::loadSettings(fixture.paths())->browser.sort.grouping == G::Modified);
+    const std::array reset{luciole::OverrideEdit{P::GroupBy, std::nullopt}};
+    TEST_CHECK(config.saveOverrides(reset) == luciole::AtomicWriteState::Durable);
+    TEST_CHECK(config.settings().browser.sort.grouping == G::Type);
+  }
+
   void testCenterTabs() {
     Fixture fixture;
     luciole::ConfigService settings(fixture.paths());
@@ -1929,6 +1958,7 @@ int main() {
     testMillerSettings();
     testMillerParents();
     testCenterTabs();
+    testGrouping();
     testUnknownSettings();
     testLayersAndReload();
     testFilesAndLimits();

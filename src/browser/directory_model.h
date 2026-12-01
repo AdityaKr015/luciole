@@ -61,6 +61,11 @@ namespace luciole {
     bool metadataPending(std::span<const EntryId> ids, std::uint8_t details = 0) const;
     void requestDetails(EntryId id, std::uint8_t details) const;
     void setSort(SortOptions options);
+    void setGroupingEnabled(bool enabled);
+    void refreshGroupingDate();
+    Grouping grouping() const { return m_groupingEnabled && !m_preserveRootOrder ? m_sort.grouping : Grouping::None; }
+    const std::vector<std::size_t>& groupStarts() const { return m_groupStarts; }
+    std::string_view groupLabel(std::size_t group) const { return m_groupLabels.at(group); }
     void setFilter(FilterOptions options);
     void setEntryFilter(EntryFilter filter);
     const EntryFilter& entryFilter() const { return m_entryFilter; }
@@ -117,6 +122,8 @@ namespace luciole {
     static std::size_t sourceSlot(const std::vector<std::uint32_t>& slots, const DirectoryEntries& entries, EntryId id);
 
     void prepareSortKeys();
+    void prepareGroups();
+    void projectGroups();
     void rebuildProjection(bool resort = true);
     void reconcileSelection();
     void notify() const;
@@ -153,6 +160,17 @@ namespace luciole {
     std::vector<std::uint32_t> m_sortedSources;
     FilterOptions m_sortedFilter;
     std::vector<EntryId> m_rows;
+    struct Group {
+      std::string label, key;
+      int rank = 0;
+      bool unknown = false, folder = false;
+    };
+    std::vector<Group> m_groups;
+    std::vector<std::uint32_t> m_groupBySource;
+    std::vector<std::size_t> m_groupStarts;
+    std::vector<std::string> m_groupLabels;
+    std::int64_t m_groupingDay = 0;
+    bool m_groupingEnabled = true;
     std::unordered_map<EntryId, EntryId> m_treeParents;
     // Visible row of each source entry, kNoRow when filtered out.
     std::vector<std::uint32_t> m_rowBySource;

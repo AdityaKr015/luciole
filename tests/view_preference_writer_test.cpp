@@ -91,7 +91,12 @@ namespace {
     writer.saveShowHidden(false);
     writer.saveSort({luciole::SortField::Name, true, true});
     writer.saveSort({luciole::SortField::Size, false, true});
-    const luciole::SortOptions finalSort{luciole::SortField::Type, true, false};
+    const luciole::SortOptions finalSort{
+        .field = luciole::SortField::Type,
+        .descending = true,
+        .directoriesFirst = false,
+        .grouping = luciole::Grouping::Modified
+    };
     writer.saveSort(finalSort);
     writer.saveDetailsColumns({true, false, true});
     writer.saveDetailsColumns({false, true, false});
