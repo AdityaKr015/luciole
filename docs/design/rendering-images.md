@@ -24,6 +24,8 @@ Properties swaps its editor ScrollView for a virtualized permission-results list
 
 [Nautilus's Properties implementation](https://github.com/GNOME/nautilus/blob/main/src/nautilus-properties.c) likewise measures natural height at the dialog width before updating its size. This is a source comparison of sizing, not a live application check or a matching results workflow. Luciole's editor and results share their height deliberately.
 
+The Save chooser's filename Input grows through the footer's ordinary flex layout instead of requesting a fixed width. Its status Label is hidden while empty so it does not reserve a share of the row; a validation, replacement or save-error message remains a bounded flex sibling. Other chooser modes retain their status spacer. [GTK's Save chooser](https://github.com/GNOME/gtk/blob/main/gtk/gtkfilechooserwidget.c) also enables horizontal expansion on its filename entry in `save_widgets_create()`. This is a source comparison; Luciole keeps its own footer arrangement and shared Noctalia controls.
+
 ## Icon theme updates
 
 Luciole owns icon selection and monitoring in `src/system/icon_resolver.*` and `icon_theme_poll_source.*`. Desktop GSettings selects the theme when its schema is available; GTK settings.ini provides a fallback. The main-loop watcher observes `changed::icon-theme`, reads the key after connecting, and debounces selection changes alongside existing artwork file watches. Accepted changes invalidate the application icon cache and rebind browser artwork. GSettings objects are optional when the schema is absent; observer teardown disconnects callbacks. The `icon-theme` suite uses private schemas/settings and artwork to exercise selection, fallback, live changes and file replacement.

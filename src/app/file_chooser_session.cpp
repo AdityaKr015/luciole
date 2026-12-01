@@ -252,7 +252,7 @@ std::unique_ptr<Node> FileChooserSession::attach(
             {.out = &m_name,
              .value = initialName,
              .placeholder = i18n::tr("common.name"),
-             .width = 280.0F,
+             .flexGrow = 1.0F,
              .onChange =
                  [this](const std::string&) {
                    m_nameLookup.cancel();
@@ -425,6 +425,7 @@ void FileChooserSession::syncSave() {
           : !problem.empty() ? problem
                              : std::string_view(m_saveError)
   );
+  m_reason->setVisible(m_name == nullptr || !m_reason->text().empty());
 }
 
 void FileChooserSession::offerName(const luciole::DirectoryEntry& entry) {
